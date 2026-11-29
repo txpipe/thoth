@@ -293,7 +293,8 @@ const hasMermaid = contentHtml.includes('data-language="mermaid"');
           for (const name of ['role', 'aria-modal', 'aria-label']) drawer.removeAttribute(name);
         }
         if (!open) {
-          if (restoreFocus) button.focus();
+          // The button sits in the sticky header: focusing it must not move the page.
+          if (restoreFocus) button.focus({ preventScroll: true });
           return;
         }
         for (const element of outside()) {

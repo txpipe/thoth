@@ -48,9 +48,6 @@
 html {
   background: var(--page-bg);
   scrollbar-color: var(--stroke-3) transparent;
-  /* Anything scrolled to (a heading, the skip link's target, a link reached
-     with Shift+Tab) stops clear of the sticky header. */
-  scroll-padding-top: calc(var(--header-height) + var(--space-5));
 }
 
 body {
@@ -737,6 +734,15 @@ a:hover {
   background: var(--gradient-primary);
 }
 
+/* Anything scrolled to in the page (the skip link's target, a heading, a link
+   reached with Shift+Tab) stops clear of the sticky header. A margin on the
+   targets, not scroll padding on the page: padding also applies when a control
+   in the header itself takes focus, and scrolls the page away from the reader. */
+.content,
+.content :is(h1, h2, h3, h4, a, button, summary, [id], [tabindex]) {
+  scroll-margin-top: calc(var(--header-height) + var(--space-5));
+}
+
 /* Every section opens on a rule with a magenta ink tick. */
 .prose h2 {
   position: relative;
@@ -1239,8 +1245,8 @@ a:hover {
 /* Previous / next reading path at the foot of each document. */
 /* A glossary term a link points at: it clears the header and is marked on arrival. */
 .prose .glossary-term {
-  /* On top of the page's scroll padding: the term stops under its section's heading. */
-  scroll-margin-top: calc(var(--space-20) - var(--space-5));
+  /* Lower than a heading stops: the term's section heading stays in view above it. */
+  scroll-margin-top: calc(var(--header-height) + var(--space-20));
 }
 
 .prose .glossary-term:target {
