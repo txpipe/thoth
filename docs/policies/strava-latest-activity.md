@@ -50,9 +50,12 @@ time in seconds.
 
 ## Limits
 
-- The OAuth token identifies the athlete, not a Midnight key. The claim binds
-  the token holder; your app must bind the Strava account to its own identity
-  before it accepts the claim.
+- The claim does not bind the athlete or the OAuth token. The
+  [subject](../../CONTEXT.md#the-claim) excludes secret headers such as
+  `authorization`, and this policy discloses no athlete identifier, so any
+  athlete's token produces the same `subjectHash`. If your app needs an
+  account-bound claim, disclose an athlete identifier in a slot and check it in
+  your predicate alongside your own account binding.
 - `authorization` is a secret header. Every witness sees it, and the client
   refuses evidence that carries its value
   ([Guarantees and limits](../../packages/zk-tls/README.md#guarantees-and-limits)).
