@@ -5,6 +5,9 @@
 <script>
   import { watchOverflow } from '../lib/overflow';
 
+  // A trimmed sequence-diagram line that declares a participant: its id, then its alias.
+  const PARTICIPANT = /^(?:participant|actor)\s+(\S+)(?:\s+as\s+(.+))?$/;
+
   function describeDiagram(source: string): string {
     const accTitle = source.match(/^\s*accTitle\s*:\s*(.+)$/m)?.[1]?.trim();
     if (accTitle) return accTitle;
@@ -15,10 +18,11 @@
       .find((line) => line.length > 0 && !line.startsWith('%%'));
 
     if (firstLine?.startsWith('sequenceDiagram')) {
-      const participants = Array.from(
-        source.matchAll(/^\s*(?:participant|actor)\s+(\S+)(?:\s+as\s+(.+))?$/gm),
-        (match) => (match[2] ?? match[1] ?? '').trim(),
-      ).filter(Boolean);
+      const participants = source
+        .split('\n')
+        .map((line) => PARTICIPANT.exec(line.trim()))
+        .map((match) => (match?.[2] ?? match?.[1] ?? '').trim())
+        .filter(Boolean);
       return participants.length > 0
         ? `Sequence diagram: ${participants.join(', ')}`
         : 'Sequence diagram';
@@ -51,7 +55,7 @@
     };
     const name = (id: string) => names.get(id.trim()) ?? id.trim();
     for (const line of lines.slice(1)) {
-      const participant = /^(?:participant|actor)\s+(\S+)(?:\s+as\s+(.+))?$/.exec(line);
+      const participant = PARTICIPANT.exec(line);
       if (participant) {
         const [, id = '', alias] = participant;
         names.set(id, (alias ?? id).trim());

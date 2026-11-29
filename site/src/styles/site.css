@@ -913,12 +913,9 @@ a:hover {
   padding-left: 0.72em;
   background-color: currentColor;
   opacity: 0.75;
-  -webkit-mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M4.5 2.5h5v5M9.5 2.5L2.5 9.5'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M4.5 2.5h5v5M9.5 2.5L2.5 9.5'/%3E%3C/svg%3E")
-    center / contain no-repeat;
+  --external-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M4.5 2.5h5v5M9.5 2.5L2.5 9.5'/%3E%3C/svg%3E");
+  -webkit-mask: var(--external-arrow) center / contain no-repeat;
+  mask: var(--external-arrow) center / contain no-repeat;
   transition: opacity 120ms ease;
 }
 
@@ -1242,7 +1239,6 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Previous / next reading path at the foot of each document. */
 /* A glossary term a link points at: it clears the header and is marked on arrival. */
 .prose .glossary-term {
   /* Lower than a heading stops: the term's section heading stays in view above it. */
@@ -1284,6 +1280,7 @@ a:hover {
   align-items: center;
 }
 
+/* Previous / next reading path at the foot of each document. */
 .doc-edit + .doc-pager {
   margin-top: var(--space-6);
 }
