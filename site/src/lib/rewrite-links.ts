@@ -13,6 +13,8 @@ import { isPublished, REPO_URL, routeFor, titleFor, withBase } from './docs';
 import { findTerm, GLOSSARY, type Term, termsOf } from './glossary';
 
 const BLOB = `${REPO_URL}/blob/main/`;
+const TREE = `${REPO_URL}/tree/main/`;
+const GITHUB_PREFIXES = [BLOB, TREE];
 
 export interface Options {
   repoRoot: string;
@@ -126,7 +128,8 @@ export function rewriteLinks(options: Options) {
         const text = nodeToString(link);
         const term = repoPath === GLOSSARY ? findTerm(target.terms, text) : undefined;
         if (term) anchor = term.id;
-        const [pathPart = ''] = splitFragment(url.startsWith(BLOB) ? url.slice(BLOB.length) : url);
+        const prefix = GITHUB_PREFIXES.find((start) => url.startsWith(start));
+        const [pathPart = ''] = splitFragment(prefix ? url.slice(prefix.length) : url);
         const shown = text.trim();
         if (shown === repoPath || shown === pathPart || shown === path.posix.basename(repoPath)) {
           link.children = [
@@ -178,8 +181,12 @@ export function rewriteLinks(options: Options) {
       }
 
       // Published docs keep resolving on the site; unpublished GitHub links stay.
-      if (url.startsWith(BLOB)) {
-        const [repoPath, fragment] = splitFragment(url.slice(BLOB.length));
+      // A folder link lands on its README's page when that README is published.
+      const prefix = GITHUB_PREFIXES.find((start) => url.startsWith(start));
+      if (prefix) {
+        const [linked, fragment] = splitFragment(url.slice(prefix.length));
+        const repoPath =
+          prefix === TREE ? path.posix.join(linked.replace(/\/$/, ''), 'README.md') : linked;
         if (!repoPath.endsWith('.md') || !isPublished(repoPath)) return;
         const absolute = path.join(options.repoRoot, ...repoPath.split('/'));
         if (!existsSync(absolute)) {
@@ -205,9 +212,11 @@ export function rewriteLinks(options: Options) {
       }
 
       const isDirectory = statSync(absolute).isDirectory();
-      if (!isDirectory && isPublished(target)) {
-        checkAnchor(target, fragment, source, url);
-        toSite(node, target, fragment, url, parent, index);
+      // A folder whose README is published is that README's page on the site.
+      const page = isDirectory ? path.posix.join(target, 'README.md') : target;
+      if (isPublished(page)) {
+        checkAnchor(page, fragment, source, url);
+        toSite(node, page, fragment, url, parent, index);
         return;
       }
       node.url = `${REPO_URL}/${isDirectory ? 'tree' : 'blob'}/main/${target}${
