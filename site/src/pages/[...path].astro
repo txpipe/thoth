@@ -6,12 +6,11 @@ import { POLICY_DIR, routeFor, summaryOf, titleFor } from '../lib/docs';
 
 export async function getStaticPaths() {
   const docs = await getDocs();
-  return docs
-    .filter((entry) => entry.id !== 'README')
-    .map((entry) => ({
-      params: { path: routeFor(`${entry.id}.md`).replace(/^\/|\/$/g, '') },
-      props: { entry },
-    }));
+  // The README's route is the site root, which a rest parameter takes as undefined.
+  return docs.map((entry) => ({
+    params: { path: routeFor(`${entry.id}.md`).replace(/^\/|\/$/g, '') || undefined },
+    props: { entry },
+  }));
 }
 
 interface Props {
