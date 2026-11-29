@@ -2,15 +2,12 @@
 // so a link that names a term lands on the term, not on its section heading.
 
 import { slug } from 'github-slugger';
-import type { fromMarkdown } from 'mdast-util-from-markdown';
+import type { Paragraph, Root } from 'mdast';
 import { toString as nodeToString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 
 /** The repo path of the glossary. */
 export const GLOSSARY = 'CONTEXT.md';
-
-type MarkdownTree = ReturnType<typeof fromMarkdown>;
-type Paragraph = Extract<MarkdownTree['children'][number], { type: 'paragraph' }>;
 
 export interface Term {
   /** The term's name as the glossary writes it. */
@@ -33,7 +30,7 @@ export function termKey(text: string): string {
  * bold name followed by a colon. Its id is the name's slug, or `term-` plus the
  * slug when a heading already uses that slug.
  */
-export function termsOf(tree: MarkdownTree, headingSlugs: ReadonlySet<string>): Map<string, Term> {
+export function termsOf(tree: Root, headingSlugs: ReadonlySet<string>): Map<string, Term> {
   const terms = new Map<string, Term>();
   visit(tree, 'paragraph', (paragraph) => {
     const [name, rest] = paragraph.children;

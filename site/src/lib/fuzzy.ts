@@ -1,4 +1,5 @@
-// Typo-tolerant word matching, shared by search's suggestion and the 404 page's guess.
+// Word splitting and typo-tolerant matching, shared by search's suggestion, the 404 page's
+// guess and the link rewriter's check for descriptions that restate a title.
 
 /** The lowercase words of a text: runs of ASCII letters and digits. */
 export function wordsOf(text: string): string[] {

@@ -1,27 +1,12 @@
 // Appends a visible `#` permalink anchor to every h2 and h3 heading with an id.
 
+import type { Root } from 'hast';
 import { visit } from 'unist-util-visit';
-
-interface HastText {
-  type: 'text';
-  value: string;
-}
-
-interface HastElement {
-  type: 'element';
-  tagName: string;
-  properties?: Record<string, unknown>;
-  children: HastNode[];
-}
-
-type HastNode = HastElement | HastText | { type: string; children?: HastNode[] };
 
 /** Rehype plugin that appends a `#` permalink anchor inside each `h2` and `h3` with an id. */
 export function headingLinks() {
-  return (tree: HastNode): void => {
-    visit(tree, (node) => {
-      if (node.type !== 'element') return;
-      const heading = node as HastElement;
+  return (tree: Root): void => {
+    visit(tree, 'element', (heading) => {
       if (heading.tagName !== 'h2' && heading.tagName !== 'h3') return;
       const id = heading.properties?.id;
       if (typeof id !== 'string' || !id) return;

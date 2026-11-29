@@ -6,10 +6,12 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import GithubSlugger from 'github-slugger';
+import type { Link, Root } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { toString as nodeToString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 import { isPublished, REPO_URL, routeFor, titleFor, withBase } from './docs';
+import { wordsOf } from './fuzzy';
 import { findTerm, GLOSSARY, type Term, termsOf } from './glossary';
 
 const BLOB = `${REPO_URL}/blob/main/`;
@@ -23,19 +25,13 @@ export interface Options {
   siteUrl: string;
 }
 
-type MarkdownTree = ReturnType<typeof fromMarkdown>;
-type Paragraph = Extract<MarkdownTree['children'][number], { type: 'paragraph' }>;
-type Link = Paragraph['children'][number] & { type: 'link' };
 type Parent = { type: string; children: unknown[] };
 
 // Words a description can drop and still say the same as a title.
 const FILLER = new Set(['a', 'an', 'and', 'how', 'its', 'of', 'the', 'to']);
 
 function contentWords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((word) => word && !FILLER.has(word));
+  return wordsOf(text).filter((word) => !FILLER.has(word));
 }
 
 /**
@@ -60,7 +56,7 @@ interface Doc {
   title: string;
 }
 
-function headingSlugs(tree: MarkdownTree): Set<string> {
+function headingSlugs(tree: Root): Set<string> {
   const slugger = new GithubSlugger();
   const slugs = new Set<string>();
   visit(tree, 'heading', (heading) => {
@@ -102,7 +98,7 @@ export function rewriteLinks(options: Options) {
     }
   }
 
-  return (tree: MarkdownTree, file: { path?: string }): void => {
+  return (tree: Root, file: { path?: string }): void => {
     if (!file.path) return;
     const source = toPosix(path.relative(options.repoRoot, file.path));
     if (source.startsWith('../')) {
