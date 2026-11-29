@@ -46,8 +46,9 @@ file.
 ## Package invariants
 
 - **One package per directory** under `packages/`. A new package you want
-  built goes into the root `workspaces` array and `tsconfig.build.json`; a
-  directory left out of them is a placeholder and is not compiled
+  built goes into the root `workspaces` array, `tsconfig.build.json` and the
+  root `tsconfig.json` `references`; a directory left out of them is a
+  placeholder and is not compiled
   ([`CONTRIBUTING.md`](CONTRIBUTING.md#repository-layout)).
 - **`@midnight-ntwrk/compact-runtime` stays pinned to `0.21.0`** in every
   workspace, with Compact compiler `0.36.1`. Never bump one workspace alone;

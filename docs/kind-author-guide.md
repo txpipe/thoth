@@ -388,6 +388,7 @@ the attestor checks it again and refuses a different one.
 A new kind is a new package under `packages/<kind>`. Add it to the root
 `package.json` `workspaces` (after the packages it imports) and to
 `tsconfig.build.json`, and enable `composite` with `references` to the
-workspace packages it imports in its `tsconfig.json` (see
+workspace packages it imports in its `tsconfig.json`. Add it to the root
+`tsconfig.json` `references` too, which type-checks its tests (see
 [CONTRIBUTING.md](../CONTRIBUTING.md#commands)). Pin
 `@midnight-ntwrk/compact-runtime` to the same version as the other packages.

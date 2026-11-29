@@ -70,7 +70,7 @@ Run them from the repo root:
 | -------------------------- | --------------------------------------------------------------------------------- |
 | `npm test`                 | Compiles the mock contracts and builds the packages (`pretest`), then runs vitest |
 | `npm test -- <pattern>`    | The same, for the test files matching `<pattern>`                                 |
-| `npm run types`            | Type-checks every package                                                         |
+| `npm run types`            | Builds and type-checks every package, its tests included                          |
 | `npm run check`            | Biome format and lint, plus `compact format -c`                                   |
 | `npm run check:fix`        | Applies the Biome and Compact formatting fixes                                    |
 | `npm run build`            | Builds every package into its `dist/`                                             |
@@ -88,6 +88,12 @@ inputs changed. When you add a buildable package, enable `composite` in its
 imports, and add the package to `tsconfig.build.json` and the root
 `workspaces` array (after its dependencies). A stale `dist/` shows up as
 confusing type errors such as "Generic type requires N type argument(s)".
+
+Vitest strips types without checking them, so `npm run types` checks the
+tests. The root `tsconfig.json` is a `noEmit` project that includes every
+`packages/*/test/` folder (except `contracts`, which has its own), with the same
+strict options as `src/`, so nothing from `test/` reaches `dist/`. When you add
+a buildable package, add it to that file's `references` too.
 
 `packages/zk-tls/test/live.test.ts` runs against two real witnesses and skips
 unless `WITNESS_URLS` names them; see the attestor guide's
