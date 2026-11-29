@@ -20,7 +20,7 @@ export const GET: APIRoute = async () => {
   });
 
   return new Response(
-    `# Thoth\n\n> Private N-of-M attestation for Midnight.\n\n${sections.join('\n\n')}\n`,
+    `# Thoth\n\n> The private oracle SDK for Midnight.\n\n${sections.join('\n\n')}\n`,
     { headers: { 'content-type': 'text/plain; charset=utf-8' } },
   );
 };

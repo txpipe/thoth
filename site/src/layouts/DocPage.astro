@@ -36,7 +36,7 @@ const {
 } = Astro.props;
 const base = import.meta.env.BASE_URL;
 const home = withBase('/', base);
-const tagline = 'private N-of-M attestation';
+const tagline = 'off-chain facts, kept private';
 // The home page is the site itself, so its tab reads as the site, not as "Introduction".
 const pageTitle = currentId === 'README' ? `Thoth: ${tagline}` : `${title} · Thoth`;
 // Only a doc has one address worth sharing; the 404 page answers for any.
