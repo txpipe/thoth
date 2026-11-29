@@ -10,7 +10,7 @@
     "packages/zk-tls",
     "packages/contracts"
   ],
-  "description": "Private N-of-M attestation for Midnight — a TypeScript monorepo.",
+  "description": "The private oracle SDK for Midnight — a TypeScript monorepo.",
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
