@@ -1,5 +1,7 @@
 ---
 import interLatinWoff2 from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+// The header uses the README's own white logo, so the repo keeps one copy of it.
+import thothLogo from '../../../docs/assets/thoth-logo-white.svg?url';
 import type { MarkdownHeading } from 'astro';
 import Mermaid from '../components/Mermaid.astro';
 import Nav from '../components/Nav.astro';
@@ -97,7 +99,7 @@ const hasMermaid = contentHtml.includes('data-language="mermaid"');
       <div class="site-header-inner">
         <div class="site-brand">
           <a class="wordmark" href={home}>
-            <img src={withBase('/thoth.svg', base)} alt="Thoth" width="82" height="26" />
+            <img src={thothLogo} alt="Thoth" width="82" height="26" />
           </a>
           <span class="site-tagline">{tagline}</span>
         </div>
