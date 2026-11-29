@@ -19,7 +19,7 @@
     "pretest": "npm run compact:no-zk && npm run build",
     "test": "vitest run",
     "build": "tsc -b tsconfig.build.json",
-    "types": "tsc -b tsconfig.build.json packages/core/test packages/client/test packages/cardano/test packages/zk-tls/test packages/contracts tsconfig.json",
+    "types": "tsc -b tsconfig.build.json packages/contracts tsconfig.json",
     "check": "npm run check:biome && npm run check:compact",
     "check:fix": "npm run check:fix:biome && npm run check:fix:compact",
     "check:biome": "biome check .",

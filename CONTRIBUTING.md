@@ -70,7 +70,7 @@ Run them from the repo root:
 | -------------------------- | --------------------------------------------------------------------------------- |
 | `npm test`                 | Compiles the mock contracts and builds the packages (`pretest`), then runs vitest |
 | `npm test -- <pattern>`    | The same, for the test files matching `<pattern>`                                 |
-| `npm run types`            | Type-checks every package: its `src/` and its `test/` folder                      |
+| `npm run types`            | Builds and type-checks every package, its tests included                          |
 | `npm run check`            | Biome format and lint, plus `compact format -c`                                   |
 | `npm run check:fix`        | Applies the Biome and Compact formatting fixes                                    |
 | `npm run build`            | Builds every package into its `dist/`                                             |
@@ -90,11 +90,10 @@ imports, and add the package to `tsconfig.build.json` and the root
 confusing type errors such as "Generic type requires N type argument(s)".
 
 Vitest strips types without checking them, so `npm run types` checks the
-tests. Each package's `test/tsconfig.json` is a `noEmit` project that extends
-`tsconfig.base.json` and references the packages its tests import, so the tests
-get the same strict options as `src/` and nothing from `test/` reaches `dist/`.
-When you add a package with tests, give its `test/` folder the same
-`tsconfig.json` and add that folder to the root `types` script.
+tests. The root `tsconfig.json` is a `noEmit` project that includes every
+`packages/*/test/` folder (except `contracts`, which has its own), with the same
+strict options as `src/`, so nothing from `test/` reaches `dist/`. When you add
+a buildable package, add it to that file's `references` too.
 
 `packages/zk-tls/test/live.test.ts` runs against two real witnesses and skips
 unless `WITNESS_URLS` names them; see the attestor guide's
