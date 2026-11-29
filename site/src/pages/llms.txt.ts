@@ -14,7 +14,7 @@ export const GET: APIRoute = async () => {
     const items = group.items.map((item) => {
       const url = new URL(withBase(item.route, base), site).href;
       const summary = summaries.get(item.id);
-      return `- [${item.title}](${url})${summary ? `: ${summary}` : ''}`;
+      return `- [${item.pageTitle}](${url})${summary ? `: ${summary}` : ''}`;
     });
     return `## ${group.label}\n${items.join('\n')}`;
   });
