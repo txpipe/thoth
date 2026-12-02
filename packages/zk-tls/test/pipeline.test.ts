@@ -363,7 +363,7 @@ describe('zkFetch attestor + client', () => {
         policy: bytePolicy(optional),
         byteSlots: 1,
         provers: proversWith({
-          values: () => (value === undefined ? {} : { data: value }),
+          values: (): Record<string, string> => (value === undefined ? {} : { data: value }),
         }),
       });
 

@@ -2,7 +2,17 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./tsconfig.tsbuildinfo"
   },
-  "include": ["vitest.config.ts"]
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/attestor" },
+    { "path": "./packages/client" },
+    { "path": "./packages/cardano" },
+    { "path": "./packages/zk-tls" }
+  ],
+  "include": ["vitest.config.ts", "packages/*/test/**/*.ts"],
+  "exclude": ["packages/contracts"]
 }

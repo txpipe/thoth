@@ -12,6 +12,7 @@ import {
   ZK_FETCH_CLAIM_CONTEXT_KEY,
   type ZkFetchEvidence,
   type ZkFetchPolicy,
+  type ZkFetchResponseMatch,
   zkFetchClaimContextDigestOf,
   zkFetchPolicyHashOf,
   zkFetchPolicySchema,
@@ -425,8 +426,14 @@ describe('test-key witness', () => {
   });
 
   it('accepts evidence whose disclosure rules are spelled differently', async () => {
-    const distance = { type: 'regex', value: '"distance":\\s*(?<distance>[\\d.]+)' };
-    const movingTime = { type: 'regex', value: '"moving_time":\\s*(?<movingTime>\\d+)' };
+    const distance: ZkFetchResponseMatch = {
+      type: 'regex',
+      value: '"distance":\\s*(?<distance>[\\d.]+)',
+    };
+    const movingTime: ZkFetchResponseMatch = {
+      type: 'regex',
+      value: '"moving_time":\\s*(?<movingTime>\\d+)',
+    };
     const activePolicy: ZkFetchPolicy = {
       allowedHosts: ['api.example.com'],
       slots: [{ slot: 0, name: 'distance', parse: 'float' }],
