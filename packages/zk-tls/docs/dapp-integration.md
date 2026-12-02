@@ -27,7 +27,7 @@ contract. The [package README](../README.md) explains the terms; the
   contract seals the same bytes at deploy and rejects a claim for any other.
 - **`valueSlots`.** Your contract's `#V`, the numeric slot count. Each
   attestor caps the slot counts it accepts; check its
-  [limits](https://github.com/txpipe-shop/thoth/tree/main/packages/zk-tls#guarantees-and-limits)
+  [limits](https://github.com/txpipe/thoth/tree/main/packages/zk-tls#guarantees-and-limits)
   with its operator.
 - **`byteSlots`.** Optional: your contract's `#W`, the number of 32-byte byte
   values. Defaults to `0`.

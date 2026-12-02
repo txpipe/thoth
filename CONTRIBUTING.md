@@ -56,11 +56,13 @@ thoth/
 ├── examples/demo-attestation/  # recorded zkFetch evidence fixture
 ├── CONTEXT.md                  # glossary
 ├── tsconfig.base.json          # shared TypeScript options
+├── tsconfig.build.json         # TypeScript project-references build graph
 └── package.json                # workspace root and shared scripts
 ```
 
 Every directory under `packages/` is one package. A package is built and
-type-checked only once it is listed in the root `package.json` `workspaces`.
+type-checked once it is listed in the root `package.json` `workspaces` and
+referenced from `tsconfig.build.json`.
 
 ## Commands
 
@@ -70,7 +72,7 @@ Run them from the repo root:
 | -------------------------- | --------------------------------------------------------------------------------- |
 | `npm test`                 | Compiles the mock contracts and builds the packages (`pretest`), then runs vitest |
 | `npm test -- <pattern>`    | The same, for the test files matching `<pattern>`                                 |
-| `npm run types`            | Type-checks every package                                                         |
+| `npm run types`            | Builds and type-checks every package, its tests included                          |
 | `npm run check`            | Biome format and lint, plus `compact format -c`                                   |
 | `npm run check:fix`        | Applies the Biome and Compact formatting fixes                                    |
 | `npm run build`            | Builds every package into its `dist/`                                             |
@@ -82,11 +84,19 @@ Run them from the repo root:
 
 For one package: `npm run <script> --workspace=packages/<name>`.
 
-Workspaces import each other through their built `dist/`. The root `build` and
-`types` scripts build `core`, `attestor`, `client`, `cardano` and `zk-tls`
-first; if you add a package that another workspace imports, add it to that
-chain too. A stale `dist/` shows up as confusing type errors such as "Generic
-type requires N type argument(s)".
+Workspaces import each other through their built `dist/`. TypeScript project
+references (`tsc -b`) resolve the build order and rebuild only packages whose
+inputs changed. When you add a buildable package, enable `composite` in its
+`tsconfig.json`, add a `references` entry for each workspace package it
+imports, and add the package to `tsconfig.build.json` and the root
+`workspaces` array (after its dependencies). A stale `dist/` shows up as
+confusing type errors such as "Generic type requires N type argument(s)".
+
+Vitest strips types without checking them, so `npm run types` checks the
+tests. The root `tsconfig.json` is a `noEmit` project that includes every
+`packages/*/test/` folder (except `contracts`, which has its own), with the same
+strict options as `src/`, so nothing from `test/` reaches `dist/`. When you add
+a buildable package, add it to that file's `references` too.
 
 ### Proving benchmark
 

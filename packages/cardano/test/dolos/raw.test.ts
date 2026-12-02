@@ -45,7 +45,7 @@ const readTxResponse = (
     outputs?: cardano.TxOutput[];
     successful?: boolean;
     /** The response's transaction hash; defaults to the requested one. */
-    hash?: Uint8Array;
+    hash?: Uint8Array<ArrayBuffer>;
     blockRef?: query.ChainPoint;
     /** `null` omits the ledger tip, so the source's `readTip` is used. */
     ledgerTip?: query.ChainPoint | null;
