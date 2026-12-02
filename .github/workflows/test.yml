@@ -2,17 +2,23 @@ name: Test Suite
 
 on:
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - ".gitignore"
-      - "biome.json"
+    paths:
+      - "**"
+      - "!**.md"
+      - "!.gitignore"
+      - "!biome.json"
+      # witness-pin.test.ts reads this guide, so a change to it runs the tests.
+      - "packages/zk-tls/docs/attestor-guide.md"
   push:
     branches:
       - main
-    paths-ignore:
-      - "**.md"
-      - ".gitignore"
-      - "biome.json"
+    paths:
+      - "**"
+      - "!**.md"
+      - "!.gitignore"
+      - "!biome.json"
+      # witness-pin.test.ts reads this guide, so a change to it runs the tests.
+      - "packages/zk-tls/docs/attestor-guide.md"
   workflow_call:
 
 jobs:
@@ -27,7 +33,6 @@ jobs:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
 
       - name: Setup Node.js
@@ -45,10 +50,8 @@ jobs:
       - name: Compile contract artifacts
         run: npm run compact:no-zk
 
-      - name: Build
-        run: npm run build
-
-      - name: Run type checks
+      # `types` builds every package first.
+      - name: Build and type-check
         run: npm run types
 
       - name: Run tests

@@ -24,6 +24,7 @@ import {
   zkFetchSubjectHashOf,
 } from '@txpipe/thoth-zk-tls';
 import { verifyZkFetchProof, zkFetchAttestor } from '@txpipe/thoth-zk-tls/attestor';
+import type { ZkFetchAttestationInput } from '@txpipe/thoth-zk-tls/client';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 /** The app id every claim in this suite is for. */
@@ -299,6 +300,8 @@ describe.skipIf(WITNESS_URL === '')('live witness', () => {
       },
       witnessAddress,
     });
-    await expect(attestor.attest({ policy, evidence, claim: derived })).rejects.toThrow(/body/i);
+    // `attest` takes the schema's input type, whose arrays are mutable.
+    const input = { policy: policy as ZkFetchAttestationInput['policy'], evidence, claim: derived };
+    await expect(attestor.attest(input)).rejects.toThrow(/body/i);
   }, 180_000);
 });
