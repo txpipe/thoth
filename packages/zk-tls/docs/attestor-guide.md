@@ -5,6 +5,13 @@ the address of your Reclaim witness, and run that witness. The
 [package README](../README.md) explains the terms; the
 [dApp guide](dapp-integration.md) covers the other side.
 
+> **License.** `@txpipe/thoth-zk-tls` is AGPL-3.0-only because it links Reclaim
+> Protocol's AGPL-licensed `attestor-core`, the witness you run below. If you
+> serve this attestor to other dApps, the AGPL applies to that service. Read
+> the [package license](../README.md#license) before you deploy; if AGPL
+> doesn't fit your deployment, get a commercial license from Reclaim or use a
+> different attestor kind.
+
 ## Building an instance
 
 An attestor instance is a signing key pair and the public address of the
@@ -26,7 +33,7 @@ Serve `attestor.attest(input)` to dApps over the transport you choose;
 `@txpipe/thoth-attestor` with the dApps that pin you.
 
 The instance takes no registry slot and no slot counts, so one instance
-serves any dApp ([why](https://github.com/txpipe-shop/thoth/tree/main/packages/attestor#design-decisions)).
+serves any dApp ([why](https://github.com/txpipe/thoth/tree/main/packages/attestor#design-decisions)).
 Each claim proposal carries the slot counts of the contract it is for, up to
 your [input limits](#input-limits).
 

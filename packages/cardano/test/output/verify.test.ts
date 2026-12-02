@@ -285,11 +285,9 @@ describe('cardano verify', () => {
 
   it('rejects another byte value', () => {
     const base = claimFor();
-    const byteValues = base.byteValues.map((value) => {
-      const flipped = new Uint8Array(value);
-      flipped[0] ^= 0xff;
-      return flipped;
-    });
+    const byteValues = base.byteValues.map((value) =>
+      value.map((byte, index) => (index === 0 ? byte ^ 0xff : byte)),
+    );
     expect(() => verify({ claim: { ...base, byteValues } })).toThrow('byte values do not match');
   });
 
