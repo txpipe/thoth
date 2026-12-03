@@ -17,12 +17,12 @@
     "github-slugger": "^2.0.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-to-string": "^4.0.0",
-    "mermaid": "^12.3.0",
+    "mermaid": "^12.4.0",
     "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "pagefind": "^1.6.0",
     "typescript": "^6.0.3"
   }
