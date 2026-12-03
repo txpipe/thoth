@@ -50,15 +50,15 @@
     "check:fix:compact": "compact format ."
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
+    "@biomejs/biome": "^2.6.9",
     "@midnight-ntwrk/compact-runtime": "0.21.0",
     "@txpipe/thoth-attestor": "*",
     "@txpipe/thoth-cardano": "*",
     "@txpipe/thoth-client": "*",
     "@txpipe/thoth-core": "*",
     "@txpipe/thoth-zk-tls": "*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
