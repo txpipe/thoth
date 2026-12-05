@@ -104,15 +104,22 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const waitForHealth = async (url: string, timeoutMs: number): Promise<void> => {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  while (true) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      break;
+    }
     try {
-      if ((await fetch(`${url}/health`)).ok) {
+      if ((await fetch(`${url}/health`, { signal: AbortSignal.timeout(remaining) })).ok) {
         return;
       }
     } catch {
-      // Not listening yet.
+      // Not listening yet, or timed out waiting for headers.
     }
-    await sleep(200);
+    const wait = Math.min(200, deadline - Date.now());
+    if (wait > 0) {
+      await sleep(wait);
+    }
   }
   throw new Error(`the proof server at ${url} did not become healthy in ${timeoutMs} ms`);
 };
