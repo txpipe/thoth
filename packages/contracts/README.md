@@ -122,7 +122,7 @@ How to read it:
   3.2 GB; one that only opens claims needs under 0.8 GB.
 
 `CONTRIBUTING.md` explains how to
-[run the benchmark](https://github.com/txpipe-shop/thoth/blob/main/CONTRIBUTING.md#proving-benchmark).
+[run the benchmark](https://github.com/txpipe/thoth/blob/main/CONTRIBUTING.md#proving-benchmark).
 
 ## Concepts
 

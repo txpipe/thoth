@@ -29,15 +29,17 @@ export type CircuitRow = Omit<CircuitMeasurement, 'first' | 'warm' | 'freshServe
   warmMs: number[];
   warmMedianMs: number;
   /**
-   * True when the first proof was not clearly slower than the warm ones: the server had parsed
-   * this key already, so `firstMs` is not the cost of a circuit's first proof.
+   * True when the benchmark did not start the server and the first proof was not clearly slower
+   * than the warm ones: the server may have parsed this key already, so `firstMs` may not
+   * reflect the cost of a circuit's first proof.
    */
-  firstWasCached: boolean;
+  firstPossiblyCached: boolean;
   /** Median server CPU time of a warm proof, or `null` when not measured. */
   warmCpuSeconds: number | null;
 };
 
-// A first proof within this factor of the warm median found its key already parsed.
+// A first proof within this factor of the warm median on an external server may have found its
+// key already parsed.
 const CACHED_MARGIN = 1.1;
 
 const median = (values: readonly number[]): number => {
@@ -70,7 +72,7 @@ export const summarize = ({
     warmMedianMs,
     // Parsing a proving key adds about a third to a proof at every k measured (14, 15 and 17).
     // A server started for this circuit has parsed no key, whatever the timing says.
-    firstWasCached: !freshServer && first.ms < warmMedianMs * CACHED_MARGIN,
+    firstPossiblyCached: !freshServer && first.ms < warmMedianMs * CACHED_MARGIN,
     warmCpuSeconds: cpu.every((s) => s !== null) ? median(cpu) : null,
   };
 };
@@ -94,7 +96,7 @@ export const formatTable = (rows: readonly CircuitRow[]): string =>
           count(r.rows),
           megabytes(r.proverKeyBytes),
           count(r.proofBytes),
-          `${seconds(r.firstMs)}${r.firstWasCached ? ' (key was cached)' : ''}`,
+          `${seconds(r.firstMs)}${r.firstPossiblyCached ? ' (possibly cached)' : ''}`,
           seconds(r.warmMedianMs),
           r.warmCpuSeconds === null ? NOT_MEASURED : r.warmCpuSeconds.toFixed(1),
           r.peakMemoryBytes === null ? NOT_MEASURED : count(Math.round(r.peakMemoryBytes / 1e6)),
