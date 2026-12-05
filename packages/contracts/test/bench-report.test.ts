@@ -52,17 +52,17 @@ describe('summarize', () => {
   });
 
   // Parsing a proving key adds about a third to a proof, so a first proof as fast as the warm
-  // ones ran on a server that had already parsed the key.
-  it('flags a first proof that was not slower than the warm ones as cached', () => {
-    expect(summarize(measured()).firstWasCached).toBe(false);
-    expect(summarize(measured({ first: { ms: 1_300, cpuSeconds: 10.9 } })).firstWasCached).toBe(
-      true,
-    );
+  // ones on an external server may have found the key already parsed.
+  it('flags a first proof that was not slower than the warm ones as possibly cached', () => {
+    expect(summarize(measured()).firstPossiblyCached).toBe(false);
+    expect(
+      summarize(measured({ first: { ms: 1_300, cpuSeconds: 10.9 } })).firstPossiblyCached,
+    ).toBe(true);
   });
 
   it('never flags a first proof on a fresh server, which has no key cached', () => {
     const fast = measured({ freshServer: true, first: { ms: 1_300, cpuSeconds: 10.9 } });
-    expect(summarize(fast).firstWasCached).toBe(false);
+    expect(summarize(fast).firstPossiblyCached).toBe(false);
   });
 });
 
@@ -86,9 +86,9 @@ describe('formatTable', () => {
     );
   });
 
-  it('marks a first proof whose key the server had already parsed', () => {
+  it('marks a first proof on an external server whose key may already have been parsed', () => {
     const cached = measured({ first: { ms: 1_250, cpuSeconds: 10.6 } });
     const [, , line] = formatTable([summarize(cached)]).split('\n');
-    expect(line).toContain('| 1.25 (key was cached) |');
+    expect(line).toContain('| 1.25 (possibly cached) |');
   });
 });
