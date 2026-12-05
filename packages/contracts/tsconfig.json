@@ -13,5 +13,5 @@
     { "path": "../cardano" },
     { "path": "../zk-tls" }
   ],
-  "include": ["test/**/*.ts", "vitest.config.ts"]
+  "include": ["test/**/*.ts", "bench/**/*.ts", "vitest.config.ts"]
 }
