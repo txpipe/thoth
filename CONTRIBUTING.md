@@ -117,14 +117,14 @@ read that circuit's CPU time and peak memory from the container's cgroup
 (Linux, cgroup v2). An interrupted run removes its containers. These variables
 change how it runs:
 
-| Variable           | Default                     | What it does                                                                                     |
-| ------------------ | --------------------------- | ------------------------------------------------------------------------------------------------ |
-| `BENCH_DOCKER`     | `docker`                    | The Docker command, such as `sudo -n docker`                                                     |
-| `BENCH_PARAMS`     | `thoth-bench-zk-params`     | The volume or host directory that caches the server's public parameters                          |
-| `BENCH_RUNS`       | `3`                         | Warm proofs per circuit after the first, an integer of at least 1                                |
-| `BENCH_OUT`        | `bench/results/latest.json` | Where the JSON report goes; a relative path is from where you run npm                            |
-| `PROOF_SERVER_URL` | unset                       | Prove on this running server instead; CPU time and peak memory are then reported as not measured |
-| `ZKIR_BIN`         | found under `~/.compact`    | The `zkir-v3` binary that reports k and rows                                                     |
+| Variable           | Default                                        | What it does                                                                                     |
+| ------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `BENCH_DOCKER`     | `docker`                                       | The Docker command, such as `sudo -n docker`                                                     |
+| `BENCH_PARAMS`     | `thoth-bench-zk-params`                        | The volume or host directory that caches the server's public parameters                          |
+| `BENCH_RUNS`       | `3`                                            | Warm proofs per circuit after the first, an integer of at least 1                                |
+| `BENCH_OUT`        | `packages/contracts/bench/results/latest.json` | Where the JSON report goes; a relative path is from where you run npm                            |
+| `PROOF_SERVER_URL` | unset                                          | Prove on this running server instead; CPU time and peak memory are then reported as not measured |
+| `ZKIR_BIN`         | found under `~/.compact`                       | The `zkir-v3` binary that reports k and rows                                                     |
 
 `packages/zk-tls/test/live.test.ts` runs against two real witnesses and skips
 unless `WITNESS_URLS` names them; see the attestor guide's
