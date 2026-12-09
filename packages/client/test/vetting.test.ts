@@ -285,6 +285,23 @@ describe('buildTrustedSet', () => {
     expect(set.attestors[0]?.registryIndex).toBe(2);
   });
 
+  it('copies the values it validated, not a later read of the member', () => {
+    let attestorReads = 0;
+    let slotReads = 0;
+    const member = {
+      get attestor() {
+        return attestorReads++ === 0 ? attestor : bob;
+      },
+      get registryIndex() {
+        return slotReads++ === 0 ? 2 : 7;
+      },
+    };
+    const set = buildTrustedSet({ registrySize: 3, attestors: [member] });
+
+    expect(attestorIdsOf(set)).toEqual(['alice']);
+    expect(memberOf(set, 'alice').registryIndex).toBe(2);
+  });
+
   it('freezes the set, its array and its members, but not the descriptors', () => {
     const member = { attestor, registryIndex: 2 };
     const set = buildTrustedSet({ registrySize: 3, attestors: [member] });

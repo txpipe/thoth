@@ -96,6 +96,9 @@ export function buildTrustedSet<
   const ids = new Set<string>();
   const slots = new Set<number>();
   const keys: PK[] = [];
+  // Copy from the same reads the checks use, so a getter cannot return one
+  // value to the checks and another to the copy.
+  const pinned: TrustedAttestor<D, PK>[] = [];
   for (const { attestor, registryIndex } of attestors) {
     if (ids.has(attestor.id)) {
       throw new InvalidTrustedSetError(attestor.id, 'duplicate-id');
@@ -112,10 +115,8 @@ export function buildTrustedSet<
     ids.add(attestor.id);
     keys.push(attestor.publicKey);
     slots.add(registryIndex);
+    pinned.push(Object.freeze({ attestor, registryIndex }));
   }
-  const pinned = attestors.map(({ attestor, registryIndex }) =>
-    Object.freeze({ attestor, registryIndex }),
-  );
   return Object.freeze({
     registrySize,
     attestors: Object.freeze(pinned),
