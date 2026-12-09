@@ -6,13 +6,11 @@
 # has no release tags, so the commit is set by hand: PINNED_VERSION must equal
 # @reclaimprotocol/attestor-core in package.json, and PINNED_REF must be the
 # commit test/witness-pin.test.ts records as verified for that version.
-# Upstream's package.json still reads 5.1.4 at this commit; it carries the same
-# source as the npm 5.1.6 release.
 set -euo pipefail
 
 REPO=https://github.com/reclaimprotocol/attestor-core
-PINNED_REF="${WITNESS_REF:-f451eb3c3038efcf7c11b2497d7540d8f1e95752}"
-PINNED_VERSION=5.1.6
+PINNED_REF="${WITNESS_REF:-9ad33453b8cb94302085f119d50be4206f95b438}"
+PINNED_VERSION=5.2.0
 CLONE_DIR="${WITNESS_CLONE_DIR:-${TMPDIR:-/tmp}/thoth-attestor-core}"
 PORT_A="${WITNESS_PORT_A:-8001}"
 PORT_B="${WITNESS_PORT_B:-8002}"

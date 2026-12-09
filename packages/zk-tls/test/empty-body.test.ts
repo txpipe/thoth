@@ -1,5 +1,5 @@
-// Reclaim 5.1.6 skips the sent-body comparison for an empty signed body
-// (lib/index.js:7468-7471), so a caller can sign no body and send one. It also
+// Reclaim 5.2.0 skips the sent-body comparison for an empty signed body
+// (lib/index.js:7519-7521), so a caller can sign no body and send one. It also
 // matches a signed `*` against the redaction markers in the transcript path.
 import { randomBytes } from 'node:crypto';
 import {
