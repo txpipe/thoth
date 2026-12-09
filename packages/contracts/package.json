@@ -51,7 +51,7 @@
     "check:fix:compact": "compact format ."
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@midnight-ntwrk/compact-runtime": "0.21.0",
     "@midnight-ntwrk/ledger-v9": "1.0.2",
     "@txpipe/thoth-attestor": "*",
