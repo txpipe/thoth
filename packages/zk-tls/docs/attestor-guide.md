@@ -130,7 +130,7 @@ the commit `@txpipe/thoth-zk-tls` pins:
 ```bash
 git clone --filter=blob:none https://github.com/reclaimprotocol/attestor-core
 cd attestor-core
-git checkout --detach f451eb3c3038efcf7c11b2497d7540d8f1e95752
+git checkout --detach 9ad33453b8cb94302085f119d50be4206f95b438
 npm install --ignore-scripts --include=dev
 npm rebuild re2 --ignore-scripts=false
 node -e "require('re2')" &&

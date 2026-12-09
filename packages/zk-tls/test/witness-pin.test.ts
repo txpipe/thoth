@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
  */
 const VERIFIED_PINS: Readonly<Record<string, string>> = {
   '5.1.6': 'f451eb3c3038efcf7c11b2497d7540d8f1e95752',
+  '5.2.0': '9ad33453b8cb94302085f119d50be4206f95b438',
 };
 
 const packageRoot = new URL('../', import.meta.url);
