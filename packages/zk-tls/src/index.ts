@@ -290,7 +290,12 @@ export type ZkFetchBodyPolicy = 'ignored' | 'non-empty' | { readonly sha256: Uin
 export interface ZkFetchPolicy {
   /**
    * Hosts the attested URL may target: exact, or any subdomain of one. An
-   * entry is a host, or `host:port` to allow that port instead of 443.
+   * entry is a host, or `host:port` to allow that port instead of 443. Entries
+   * are compared in the WHATWG `URL` host form the attested URL carries: case,
+   * a trailing dot, leading zeros in a port, Unicode internationalized labels
+   * and any IPv6 spelling are normalized. Any other spelling `URL` would
+   * rewrite is refused; write the canonical spelling instead. A `%` or `*` is
+   * refused.
    */
   allowedHosts: readonly string[];
   slots: readonly ZkFetchSlot[];
@@ -329,25 +334,107 @@ const sha256 = (data: string): Uint8Array =>
   new Uint8Array(createHash('sha256').update(data, 'utf-8').digest());
 
 // A host, or a bracketed IPv6 literal, then an optional port.
-const HOST_ENTRY = /^(\[[0-9a-f:.]+\]|[^\s:/?#@[\]\\]+)(?::(\d{1,5}))?$/;
+const HOST_ENTRY = /^(\[[0-9a-fA-F:.]+\]|[^\s:/?#@[\]\\]+)(?::(\d+))?$/;
+
+/** Whether every character of a host label is ASCII. */
+const isAsciiLabel = (label: string): boolean =>
+  [...label].every((character) => (character.codePointAt(0) ?? 0) < 0x80);
+
+/** Whether `text` carries a NUL, another C0 control, or DEL. */
+const hasControlCharacter = (text: string): boolean =>
+  [...text].some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code <= 0x1f || code === 0x7f;
+  });
+
+/** The WHATWG host of `name`, or `undefined` when `URL` cannot parse it. */
+const whatwgHostOf = (name: string): string | undefined => {
+  try {
+    return new URL(`https://${name}/`).hostname;
+  } catch {
+    return undefined;
+  }
+};
 
 /**
- * The canonical form of an `allowedHosts` entry, or `undefined` if it names no
- * host or a port outside 1–65535. Lowercases, drops trailing dots, and drops
- * port 443, so `API.example.com.:443` is `api.example.com`. The attested host
- * is compared in the same form, so an entry without a port admits only 443.
+ * Whether `name` is an admitted spelling whose WHATWG host is `canonical`. The
+ * labels must agree: an ASCII label unchanged, a non-ASCII label encoded as a
+ * punycode label. `%` and `*` never spell a host in a policy.
  */
-const canonicalHostEntry = (entry: string): string | undefined => {
-  const match = HOST_ENTRY.exec(entry.toLowerCase());
+const isAdmittedSpelling = (name: string, canonical: string): boolean => {
+  if (name.includes('%') || name.includes('*')) {
+    return false;
+  }
+  if (name.startsWith('[')) {
+    return canonical.startsWith('[');
+  }
+  const labels = name.toLowerCase().split('.');
+  const canonicalLabels = canonical.split('.');
+  return (
+    labels.length === canonicalLabels.length &&
+    labels.every((label, index) => {
+      const canonicalLabel = canonicalLabels[index] ?? '';
+      return (
+        label === canonicalLabel || (!isAsciiLabel(label) && canonicalLabel.startsWith('xn--'))
+      );
+    })
+  );
+};
+
+/**
+ * The canonical form of an `allowedHosts` entry and, when `URL` would rewrite
+ * the entry, the admitted spelling to write instead.
+ */
+const hostEntryOf = (entry: string): { canonical?: string; suggestion?: string } => {
+  if (hasControlCharacter(entry)) {
+    return {};
+  }
+  const match = HOST_ENTRY.exec(entry);
   const name = match?.[1]?.replace(/\.+$/, '');
   if (match === null || !name) {
-    return undefined;
+    return {};
   }
   const port = match[2] === undefined ? 443 : Number(match[2]);
-  if (port < 1 || port > 65535) {
+  if (!(port >= 1 && port <= 65535)) {
+    return {};
+  }
+  const canonicalHost = whatwgHostOf(name);
+  if (canonicalHost === undefined) {
+    return {};
+  }
+  const suffix = port === 443 ? '' : `:${port}`;
+  // A hint is useful only when it is itself a spelling the schema admits.
+  const suggestion = isAdmittedSpelling(canonicalHost, canonicalHost)
+    ? `${canonicalHost}${suffix}`
+    : undefined;
+  return isAdmittedSpelling(name, canonicalHost)
+    ? { canonical: `${canonicalHost}${suffix}`, suggestion }
+    : { suggestion };
+};
+
+/**
+ * The canonical form of an `allowedHosts` entry, or `undefined` when it is not
+ * an admitted spelling of a host or its port is outside 1–65535.
+ *
+ * The canonical form is the WHATWG `URL` host: lowercased, no trailing dots,
+ * internationalized labels as punycode, an IPv6 literal shortened, and port
+ * 443 dropped. A `%` or `*` is never admitted. Never throws.
+ */
+const canonicalHostEntry = (entry: string): string | undefined => hostEntryOf(entry).canonical;
+
+/** The schema error for an `allowedHosts` entry, or `undefined` when it is admitted. */
+const hostEntryIssue = (entry: string): string | undefined => {
+  const { canonical, suggestion } = hostEntryOf(entry);
+  if (canonical !== undefined) {
     return undefined;
   }
-  return port === 443 ? name : `${name}:${port}`;
+  if (suggestion !== undefined) {
+    return `an allowedHosts entry must be written as '${suggestion}', not '${entry}'`;
+  }
+  return (
+    'an allowedHosts entry must be a non-empty host, optionally with :port, ' +
+    'and without a wildcard, percent escape or control character'
+  );
 };
 
 /** The empty body's hash, which a `{ sha256 }` policy pin refuses. */
@@ -362,8 +449,11 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
         z
           .string()
           .max(limits.hostLength)
-          .refine((entry) => canonicalHostEntry(entry) !== undefined, {
-            message: 'an allowedHosts entry must be a non-empty host, optionally with :port',
+          .superRefine((entry, context) => {
+            const message = hostEntryIssue(entry);
+            if (message !== undefined) {
+              context.addIssue({ code: 'custom', message });
+            }
           }),
       )
       .min(1)
@@ -497,8 +587,10 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
  * not load. Every slot `name` must be declared as a named group by a `regex`
  * match, so the slot has a disclosed value to read; a `contains` match and a
  * redaction regex declare no groups. `bodyPolicy` is required; a pin is 32
- * bytes and not the empty body's hash. Every `allowedHosts` entry is a
- * non-empty host with an optional port in 1–65535. `claimVersion` is 0–255,
+ * bytes and not the empty body's hash. Every `allowedHosts` entry is an
+ * admitted spelling of a host with an optional port in 1–65535; a spelling
+ * `URL` would rewrite is refused and the error names the canonical spelling.
+ * `claimVersion` is 0–255,
  * the claim's `Uint<8>` range.
  * It caps no size; an attestor parses with its own {@link ZkFetchLimits}.
  */
@@ -567,8 +659,9 @@ const normalizedRulesOf = (rules: {
 
 /**
  * Parse a policy into the form every hash and check reads: defaults filled,
- * hosts in canonical form (lowercased, no trailing dot, no port 443),
- * deduplicated and sorted, slots sorted by index, the
+ * hosts in WHATWG host form (lowercased, no trailing dot, internationalized
+ * labels as punycode, an IPv6 literal shortened, no port 443), deduplicated
+ * and sorted, slots sorted by index, the
  * disclosure rules canonicalized, and `bodyPolicy` carried through.
  *
  * @throws if the policy fails {@link zkFetchPolicySchema}.
@@ -1148,7 +1241,8 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
  * `bodyPolicy` or the empty body's pin fails here rather than later.
  *
  * @returns the attested host in canonical form: lowercased, without a
- *   trailing dot, with its port unless it is 443.
+ *   trailing dot, internationalized labels as punycode, an IPv6 literal
+ *   shortened, with its port unless it is 443.
  * @throws on the first failed check.
  */
 export const assertEvidenceMatchesPolicy = (
