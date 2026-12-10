@@ -1,6 +1,6 @@
 {
   "name": "@txpipe/thoth-zk-tls",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "zkFetch attestor kind for the Thoth N-of-M attestation system.",
   "type": "module",
   "license": "AGPL-3.0-only",
