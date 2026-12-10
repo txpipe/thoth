@@ -59,6 +59,10 @@ export interface TrustedSet<
  * distinct ids, keys and slots: a key pinned twice would let one attestor fill
  * two slots of the threshold.
  *
+ * The returned set is a frozen copy of the validated members, so later changes
+ * to the input array or its member objects do not affect it. Each member's
+ * `attestor` is the caller's descriptor, shared by reference and not frozen.
+ *
  * @throws {@link InvalidTrustedSetError} if `registrySize` is not a positive
  *   integer, the set is empty, two members share an id, a key or a slot, or a
  *   slot is outside `[0, registrySize)`; `reason` names the check.
@@ -92,6 +96,9 @@ export function buildTrustedSet<
   const ids = new Set<string>();
   const slots = new Set<number>();
   const keys: PK[] = [];
+  // Copy from the same reads the checks use, so a getter cannot return one
+  // value to the checks and another to the copy.
+  const pinned: TrustedAttestor<D, PK>[] = [];
   for (const { attestor, registryIndex } of attestors) {
     if (ids.has(attestor.id)) {
       throw new InvalidTrustedSetError(attestor.id, 'duplicate-id');
@@ -108,8 +115,12 @@ export function buildTrustedSet<
     ids.add(attestor.id);
     keys.push(attestor.publicKey);
     slots.add(registryIndex);
+    pinned.push(Object.freeze({ attestor, registryIndex }));
   }
-  return { registrySize, attestors } as TrustedSet<D, PK>;
+  return Object.freeze({
+    registrySize,
+    attestors: Object.freeze(pinned),
+  }) as TrustedSet<D, PK>;
 }
 
 /**
