@@ -82,8 +82,24 @@ describe('allowedHosts entries', () => {
 
   it('normalizes internationalized names to punycode', () => {
     expect(
-      normalizePolicy(policyFor(['münchen.de', '例子.测试', 'faß.de', 'MÜNCHEN.de.'])).allowedHosts,
-    ).toEqual(['xn--fa-hia.de', 'xn--fsqu00a.xn--0zwm56d', 'xn--mnchen-3ya.de']);
+      normalizePolicy(
+        policyFor([
+          'münchen.de',
+          'mu\u0308nchen.de',
+          'παράδειγμα.δοκιμή',
+          '❤.la',
+          '例子.测试',
+          'faß.de',
+          'MÜNCHEN.de.',
+        ]),
+      ).allowedHosts,
+    ).toEqual([
+      'xn--fa-hia.de',
+      'xn--fsqu00a.xn--0zwm56d',
+      'xn--hxajbheg2az3al.xn--jxalpdlp',
+      'xn--mnchen-3ya.de',
+      'xn--qei.la',
+    ]);
   });
 
   it('normalizes IPv6 literals to their WHATWG spelling', () => {
@@ -112,6 +128,9 @@ describe('allowedHosts entries', () => {
     ['ex\u00adample.com', 'example.com'], // A soft hyphen in an ASCII label.
     ['api%2Eexample.com', 'api.example.com'],
     ['m%C3%BCnchen.de', 'xn--mnchen-3ya.de'],
+    ['münchen\u200b.de', 'xn--mnchen-3ya.de'], // A zero-width space in a non-ASCII label.
+    ['münchen\u00ad.de', 'xn--mnchen-3ya.de'], // A soft hyphen in a non-ASCII label.
+    ['\uff58\uff4e\uff0d\uff0dmnchen-3ya.de', 'xn--mnchen-3ya.de'], // Fullwidth punycode.
     ['127.1', '127.0.0.1'],
     ['0x7f.0.0.1', '127.0.0.1'],
     ['0177.0.0.1', '127.0.0.1'],
@@ -121,6 +140,16 @@ describe('allowedHosts entries', () => {
     expect(message).toMatch(/allowedHosts/);
     expect(message).toContain(suggestion);
   });
+
+  it.each([['%2E'], ['%2E%2E'], ['%2Ea.com']])(
+    'names only an admitted entry as the way to write %j',
+    (entry) => {
+      const suggestion = /must be written as '([^']+)'/.exec(refused(entry))?.[1];
+      if (suggestion !== undefined) {
+        expect(() => zkFetchPolicyHashOf(policyFor([suggestion]))).not.toThrow();
+      }
+    },
+  );
 
   it.each([
     ['*.example.com'],

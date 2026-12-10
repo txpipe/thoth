@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { domainToUnicode } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { AttestationInput } from '@txpipe/thoth-core';
 import type { Claim, ClaimInput, FlatMessage } from '@txpipe/thoth-core/claim';
@@ -358,8 +359,9 @@ const whatwgHostOf = (name: string): string | undefined => {
 
 /**
  * Whether `name` is an admitted spelling whose WHATWG host is `canonical`. The
- * labels must agree: an ASCII label unchanged, a non-ASCII label encoded as a
- * punycode label. `%` and `*` never spell a host in a policy.
+ * labels must agree: an ASCII label unchanged, a non-ASCII label the Unicode
+ * form of its punycode label after NFC, so a character `URL` would drop or map
+ * is refused. `%` and `*` never spell a host in a policy.
  */
 const isAdmittedSpelling = (name: string, canonical: string): boolean => {
   if (name.includes('%') || name.includes('*')) {
@@ -375,7 +377,8 @@ const isAdmittedSpelling = (name: string, canonical: string): boolean => {
     labels.every((label, index) => {
       const canonicalLabel = canonicalLabels[index] ?? '';
       return (
-        label === canonicalLabel || (!isAsciiLabel(label) && canonicalLabel.startsWith('xn--'))
+        label === canonicalLabel ||
+        (!isAsciiLabel(label) && label.normalize('NFC') === domainToUnicode(canonicalLabel))
       );
     })
   );
@@ -403,10 +406,12 @@ const hostEntryOf = (entry: string): { canonical?: string; suggestion?: string }
     return {};
   }
   const suffix = port === 443 ? '' : `:${port}`;
-  // A hint is useful only when it is itself a spelling the schema admits.
-  const suggestion = isAdmittedSpelling(canonicalHost, canonicalHost)
-    ? `${canonicalHost}${suffix}`
-    : undefined;
+  // A hint is useful only when it is itself an entry the schema admits; a
+  // canonical host of only dots strips to nothing and is refused.
+  const suggestion =
+    canonicalHost.replace(/\.+$/, '') !== '' && isAdmittedSpelling(canonicalHost, canonicalHost)
+      ? `${canonicalHost}${suffix}`
+      : undefined;
   return isAdmittedSpelling(name, canonicalHost)
     ? { canonical: `${canonicalHost}${suffix}`, suggestion }
     : { suggestion };
