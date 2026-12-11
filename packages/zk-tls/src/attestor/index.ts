@@ -10,15 +10,17 @@ import type { Claim, FlatMessage } from '@txpipe/thoth-core/claim';
 import { claimToMessage } from '@txpipe/thoth-core/claim';
 import { bytesToHex, hexToBytes } from '../hex.js';
 import {
-  assertEvidenceMatchesPolicy,
+  assertEvidenceMatchesParsedPolicy,
   assertObservationInWindow,
   assertPolicySlotsInRange,
   claimRequestOf,
-  deriveClaimFromEvidence,
+  deriveClaimFromParsedPolicy,
+  ensureParsedZkFetchPolicy,
   isByteRule,
   lookupDisclosedValue,
   parsedEvidenceView,
   parseSlotValue,
+  parseZkFetchPolicy,
   signedClaimContextDigestOf,
   type VerifiedEvidence,
   ZK_FETCH_DEFAULT_LIMITS,
@@ -27,7 +29,7 @@ import {
   type ZkFetchEvidence,
   type ZkFetchLimits,
   type ZkFetchPolicy,
-  zkFetchClaimContextDigestOf,
+  zkFetchClaimContextDigestOfParsed,
   zkFetchClaimSchema,
   zkFetchEvidenceSchema,
   zkFetchPolicySchema,
@@ -152,10 +154,21 @@ export const assertClaimMatchesContext = (options: {
   claim: Claim<number, number>;
   verified: VerifiedEvidence;
   policy: ZkFetchPolicy;
+}): void => assertClaimMatchesParsedContext(options);
+
+/**
+ * The checks of {@link assertClaimMatchesContext} on a policy that may already
+ * be parsed: the digest helper reuses one parsed by {@link parseZkFetchPolicy}
+ * and parses any other input.
+ */
+const assertClaimMatchesParsedContext = (options: {
+  claim: Claim<number, number>;
+  verified: VerifiedEvidence;
+  policy: ZkFetchPolicy;
 }): void => {
   const { claim, verified, policy } = options;
   const signed = signedClaimContextDigestOf(verified.claim);
-  const expected = zkFetchClaimContextDigestOf({
+  const expected = zkFetchClaimContextDigestOfParsed({
     policy,
     request: claimRequestOf(verified.claim),
     holder: claim.holder,
@@ -209,6 +222,11 @@ const resolveZkFetchLimits = (limits: Partial<ZkFetchLimits> = {}): ZkFetchLimit
  * The schemas cap no size; input limits are per-instance config, applied by
  * {@link zkFetchAttestor}.
  *
+ * `verify` reuses a policy already parsed by {@link parseZkFetchPolicy}; any
+ * other policy is parsed here with the definition's schema, once.
+ * `zkFetchAttestor` passes the policy it parsed under its own limits, so the
+ * attest path parses once.
+ *
  * @param options.witnessAddress The operator's own Reclaim witness address,
  *   `0x` + 40 hex. Compared case-insensitively.
  * @throws if `witnessAddress` is not `0x` and 40 hex digits.
@@ -228,11 +246,8 @@ export function createZkFetchDefinition(options: { witnessAddress: string }): Zk
     verify: async (
       input: AttestationInput<ZkFetchPolicy, ZkFetchEvidence, Claim<number, number>>,
     ) => {
-      assertPolicySlotsInRange(
-        input.policy,
-        input.claim.values.length,
-        input.claim.byteValues.length,
-      );
+      const policy = ensureParsedZkFetchPolicy(input.policy);
+      assertPolicySlotsInRange(policy, input.claim.values.length, input.claim.byteValues.length);
       // The proof check only shows that the evidence's own `attestorAddress`
       // signed it. Without this check, a client could run its own witness, sign
       // any response, and have it certified.
@@ -242,14 +257,14 @@ export function createZkFetchDefinition(options: { witnessAddress: string }): Zk
         );
       }
       const verified = await verifyZkFetchProof(input.evidence);
-      assertEvidenceMatchesPolicy(verified, input.policy);
+      assertEvidenceMatchesParsedPolicy(verified, policy);
       assertObservationInWindow({ claim: input.claim, verified });
       assertClaimMatchesSubject({ claim: input.claim, verified });
-      assertClaimMatchesContext({ claim: input.claim, verified, policy: input.policy });
+      assertClaimMatchesParsedContext({ claim: input.claim, verified, policy });
       assertClaimMatchesDisclosures({
         claim: input.claim,
         disclosures: verified.disclosedValues,
-        policy: input.policy,
+        policy,
       });
     },
     message: (claim: Claim<number, number>): FlatMessage => claimToMessage(claim),
@@ -303,7 +318,7 @@ export function zkFetchAttestor<PK, S>(parts: {
     definition,
     keyPair,
     attest: async (definition, signer, input) => {
-      const policy = capped.policy.parse(input.policy);
+      const policy = parseZkFetchPolicy(capped.policy, input.policy);
       const evidence = capped.evidence.parse(input.evidence);
       // The claim schema parses with `claimSchema()`, whose parsed claim owns its byte
       // arrays, so the caller cannot change the holder between `verify` and the
@@ -311,7 +326,7 @@ export function zkFetchAttestor<PK, S>(parts: {
       const proposed = capped.claim.parse(input.claim);
       await definition.verify({ policy, evidence, claim: proposed });
       const verified = parsedEvidenceView(evidence);
-      const claim = deriveClaimFromEvidence({
+      const claim = deriveClaimFromParsedPolicy({
         verified,
         policy,
         appId: proposed.appId,

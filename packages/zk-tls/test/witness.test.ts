@@ -151,6 +151,23 @@ describe('test-key witness', () => {
     }
   });
 
+  it('parses the policy once per attest, never through the exported schema', async () => {
+    const evidence = await observe(alice);
+    const claim = deriveClaimFromEvidence({
+      verified: parsedEvidenceView(evidence),
+      policy,
+      appId: APP_ID,
+      holder: HOLDER,
+      valueSlots: 3,
+      ...WINDOW,
+    });
+    const parse = vi.spyOn(zkFetchPolicySchema, 'parse');
+    await aliceAttestor.attest({ policy, evidence, claim } as unknown as Parameters<
+      typeof aliceAttestor.attest
+    >[0]);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
   it.each([
     { present: [true, true], values: [0n, 8n, 0n] },
     { present: [true, true, false], values: [0n, 8n] },

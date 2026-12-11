@@ -11,7 +11,10 @@ import { buildTrustedSet } from '@txpipe/thoth-client';
 import type { FlatMessage } from '@txpipe/thoth-core/claim';
 import { claimToMessage } from '@txpipe/thoth-core/claim';
 import {
+  assertEvidenceMatchesParsedPolicy,
   assertEvidenceMatchesPolicy,
+  deriveClaimFromEvidence,
+  deriveClaimFromParsedPolicy,
   parsedEvidenceView,
   ZK_FETCH_CLAIM_CONTEXT_KEY,
   type ZkFetchDefinition,
@@ -19,6 +22,7 @@ import {
   type ZkFetchPolicy,
   zkFetchBodyHashOf,
   zkFetchClaimContextDigestOf,
+  zkFetchClaimContextDigestOfParsed,
   zkFetchClaimSchema,
   zkFetchEvidenceSchema,
   zkFetchPolicyHashOf,
@@ -146,6 +150,35 @@ describe('assertEvidenceMatchesPolicy over the recorded fixture', () => {
     expect(assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy())).toBe(
       'api.github.com',
     );
+  });
+
+  it('refuses an invalid policy when called directly', () => {
+    const invalid: ZkFetchPolicy = { ...policy(), allowedHosts: [] };
+    const verified = parsedEvidenceView(zkFetchEvidenceSchema.parse(fixture));
+    const digest = {
+      policy: invalid,
+      request: { method: 'GET', url: 'https://api.github.com/' },
+      holder: new Uint8Array(32),
+      windowStart: 0n,
+      windowEnd: 0n,
+    };
+    const derivation = {
+      verified,
+      policy: invalid,
+      appId: new Uint8Array(32),
+      holder: new Uint8Array(32),
+      valueSlots: 1,
+      windowStart: 0n,
+      windowEnd: 0n,
+    };
+
+    expect(() => assertEvidenceMatchesPolicy(verified, invalid)).toThrow();
+    expect(() => assertEvidenceMatchesParsedPolicy(verified, invalid)).toThrow();
+    expect(() => zkFetchPolicyHashOf(invalid)).toThrow();
+    expect(() => zkFetchClaimContextDigestOf(digest)).toThrow();
+    expect(() => zkFetchClaimContextDigestOfParsed(digest)).toThrow();
+    expect(() => deriveClaimFromEvidence(derivation)).toThrow();
+    expect(() => deriveClaimFromParsedPolicy(derivation)).toThrow();
   });
 });
 

@@ -516,6 +516,34 @@ export const zkFetchSchemasWithin = (
   claim: claimSchemaWithin(limits),
 });
 
+/** The policy objects {@link parseZkFetchPolicy} parsed, so a `*Parsed` helper can reuse one. */
+const parsedPolicies = new WeakSet<ZkFetchPolicy>();
+
+/**
+ * Parse a policy with `schema` and mark it, so a `*Parsed` helper reuses it
+ * instead of parsing it again.
+ *
+ * @throws if the policy fails `schema`.
+ */
+export const parseZkFetchPolicy = (
+  schema: typeof zkFetchPolicySchema,
+  input: ZkFetchPolicy,
+): ZkFetchPolicy => {
+  const parsed = schema.parse(input);
+  parsedPolicies.add(parsed);
+  return parsed;
+};
+
+/**
+ * `input` if {@link parseZkFetchPolicy} parsed it, otherwise `input` parsed
+ * with {@link zkFetchPolicySchema}. A caller that hands a `*Parsed` helper an
+ * unparsed policy pays one parse instead of skipping validation.
+ *
+ * @throws if the policy fails {@link zkFetchPolicySchema}.
+ */
+export const ensureParsedZkFetchPolicy = (input: ZkFetchPolicy): ZkFetchPolicy =>
+  parsedPolicies.has(input) ? input : parseZkFetchPolicy(zkFetchPolicySchema, input);
+
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -573,8 +601,11 @@ const normalizedRulesOf = (rules: {
  *
  * @throws if the policy fails {@link zkFetchPolicySchema}.
  */
-export const normalizePolicy = (policy: ZkFetchPolicy) => {
-  const parsed = zkFetchPolicySchema.parse(policy);
+export const normalizePolicy = (policy: ZkFetchPolicy) =>
+  normalizeParsedPolicy(zkFetchPolicySchema.parse(policy));
+
+/** The body of {@link normalizePolicy} for a policy that already passed the schema. */
+const normalizeParsedPolicy = (parsed: ZkFetchPolicy) => {
   const rules = normalizedRulesOf(parsed);
   return {
     allowedHosts: [
@@ -599,6 +630,10 @@ export const normalizePolicy = (policy: ZkFetchPolicy) => {
  */
 export const zkFetchPolicyHashOf = (policy: ZkFetchPolicy): Uint8Array =>
   hashNormalizedPolicy(normalizePolicy(policy));
+
+/** Hash a policy that already passed {@link zkFetchPolicySchema}, without parsing it again. */
+const zkFetchPolicyHashOfParsed = (policy: ZkFetchPolicy): Uint8Array =>
+  hashNormalizedPolicy(normalizeParsedPolicy(policy));
 
 /** Hash an already-normalized policy, so a caller holding one skips a second parse. */
 const hashNormalizedPolicy = (normalized: ReturnType<typeof normalizePolicy>): Uint8Array =>
@@ -674,15 +709,8 @@ export const zkFetchSubjectHashOf = (request: ZkFetchSubjectRequest): Uint8Array
 /** The key under which every witness signs the claim context digest into its context. */
 export const ZK_FETCH_CLAIM_CONTEXT_KEY = 'thothClaimContext';
 
-/**
- * The claim context digest a witness signs, as lowercase hex without a prefix:
- * `claimContextDigestOf` over the policy hash, the request's subject hash, the
- * holder and the window (ADR 0011).
- *
- * @throws if the policy fails {@link zkFetchPolicySchema}, the URL does not
- *   parse, the holder is not 32 bytes, or a window bound is negative.
- */
-export const zkFetchClaimContextDigestOf = (options: {
+/** The inputs to {@link zkFetchClaimContextDigestOf}. */
+interface ZkFetchClaimContextDigestOptions {
   policy: ZkFetchPolicy;
   /** The request the witness signs. */
   request: ZkFetchSubjectRequest;
@@ -692,11 +720,35 @@ export const zkFetchClaimContextDigestOf = (options: {
   windowStart: bigint;
   /** Unix seconds. */
   windowEnd: bigint;
-}): string => {
-  const { policy, request, holder, windowStart, windowEnd } = options;
+}
+
+/**
+ * The claim context digest a witness signs, as lowercase hex without a prefix:
+ * `claimContextDigestOf` over the policy hash, the request's subject hash, the
+ * holder and the window (ADR 0011).
+ *
+ * @throws if the policy fails {@link zkFetchPolicySchema}, the URL does not
+ *   parse, the holder is not 32 bytes, or a window bound is negative.
+ */
+export const zkFetchClaimContextDigestOf = (options: ZkFetchClaimContextDigestOptions): string =>
+  zkFetchClaimContextDigestOfParsed(options);
+
+/**
+ * The digest of {@link zkFetchClaimContextDigestOf} for a policy that may
+ * already be parsed: it reuses one parsed by {@link parseZkFetchPolicy} and
+ * parses any other input, so it never hashes an unvalidated policy.
+ *
+ * @throws if the policy fails {@link zkFetchPolicySchema}, the URL does not
+ *   parse, the holder is not 32 bytes, or a window bound is negative.
+ */
+export const zkFetchClaimContextDigestOfParsed = (
+  options: ZkFetchClaimContextDigestOptions,
+): string => {
+  const { request, holder, windowStart, windowEnd } = options;
+  const policy = ensureParsedZkFetchPolicy(options.policy);
   return bytesToHex(
     claimContextDigestOf({
-      policyHash: zkFetchPolicyHashOf(policy),
+      policyHash: zkFetchPolicyHashOfParsed(policy),
       subjectHash: zkFetchSubjectHashOf(request),
       holder,
       windowStart,
@@ -1065,21 +1117,8 @@ export function assertPolicySlotsInRange(
   }
 }
 
-/**
- * Derive the claim the attestor signs from parsed evidence.
- *
- * Values and `present` come from the disclosed values, `subjectHash` from the
- * signed request, `salt` from the claim context digest the witness signed
- * (ADR 0012), `policyHash` and `version` from the policy; `appId`, `holder`
- * and the window are the caller's (ADR 0004, ADR 0005). A slot whose
- * disclosure is absent or unparseable stays unpresent.
- *
- * @throws if a policy slot is out of range or in the wrong region, the policy
- *   fails {@link zkFetchPolicySchema}, the signed parameters carry no request
- *   (see {@link claimRequestOf}), or the signed context carries no claim
- *   context digest (see {@link signedClaimContextDigestOf}).
- */
-export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(options: {
+/** The inputs to {@link deriveClaimFromEvidence}. */
+interface ZkFetchClaimDerivationOptions<V extends number, W extends number> {
   verified: VerifiedEvidence;
   policy: ZkFetchPolicy;
   /** 32 bytes. */
@@ -1094,9 +1133,43 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
   windowStart: bigint;
   /** Unix seconds. */
   windowEnd: bigint;
-}): Claim<V, W> => {
-  const { verified, policy, appId, holder, valueSlots, windowStart, windowEnd } = options;
+}
+
+/**
+ * Derive the claim the attestor signs from parsed evidence.
+ *
+ * Values and `present` come from the disclosed values, `subjectHash` from the
+ * signed request, `salt` from the claim context digest the witness signed
+ * (ADR 0012), `policyHash` and `version` from the policy; `appId`, `holder`
+ * and the window are the caller's (ADR 0004, ADR 0005). A slot whose
+ * disclosure is absent or unparseable stays unpresent.
+ *
+ * @throws if a policy slot is out of range or in the wrong region, the policy
+ *   fails {@link zkFetchPolicySchema}, the signed parameters carry no request
+ *   (see {@link claimRequestOf}), or the signed context carries no claim
+ *   context digest (see {@link signedClaimContextDigestOf}).
+ */
+export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
+  options: ZkFetchClaimDerivationOptions<V, W>,
+): Claim<V, W> => deriveClaimFromParsedPolicy(options);
+
+/**
+ * Derive the claim of {@link deriveClaimFromEvidence} from a policy that may
+ * already be parsed: it reuses one parsed by {@link parseZkFetchPolicy} and
+ * parses any other input. The claim itself is derived exactly as the exported
+ * function does.
+ *
+ * @throws if a policy slot is out of range or in the wrong region, the policy
+ *   fails {@link zkFetchPolicySchema}, the signed parameters carry no request
+ *   (see {@link claimRequestOf}), or the signed context carries no claim
+ *   context digest (see {@link signedClaimContextDigestOf}).
+ */
+export const deriveClaimFromParsedPolicy = <V extends number, W extends number = 0>(
+  options: ZkFetchClaimDerivationOptions<V, W>,
+): Claim<V, W> => {
+  const { verified, appId, holder, valueSlots, windowStart, windowEnd } = options;
   const byteSlots = options.byteSlots ?? 0;
+  const policy = ensureParsedZkFetchPolicy(options.policy);
   assertPolicySlotsInRange(policy, valueSlots, byteSlots);
   const present = Array.from({ length: valueSlots + byteSlots }, () => false);
   const values = Array.from({ length: valueSlots }, () => 0n);
@@ -1120,7 +1193,7 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
       byteValues[slot.slot - valueSlots] = value;
     }
   }
-  const normalized = normalizePolicy(policy);
+  const normalized = normalizeParsedPolicy(policy);
   return {
     version: normalized.claimVersion,
     appId,
@@ -1154,8 +1227,23 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
 export const assertEvidenceMatchesPolicy = (
   verified: VerifiedEvidence,
   policy: ZkFetchPolicy,
+): string => assertEvidenceMatchesParsedPolicy(verified, policy);
+
+/**
+ * The checks of {@link assertEvidenceMatchesPolicy} on a policy that may
+ * already be parsed: it reuses one parsed by {@link parseZkFetchPolicy} and
+ * parses any other input, so the checks never read an unvalidated policy.
+ *
+ * @returns the attested host in canonical form: lowercased, without a
+ *   trailing dot, with its port unless it is 443.
+ * @throws if the policy fails {@link zkFetchPolicySchema}, or on the first
+ *   failed check.
+ */
+export const assertEvidenceMatchesParsedPolicy = (
+  verified: VerifiedEvidence,
+  policy: ZkFetchPolicy,
 ): string => {
-  const parsedPolicy = zkFetchPolicySchema.parse(policy);
+  const parsedPolicy = ensureParsedZkFetchPolicy(policy);
   const parameters = claimParametersOf(verified.claim);
   // The url is normalised the way WHATWG parses it: tab, LF and CR removed.
   const signedUrlText = parameters.url.replace(/[\t\n\r]/g, '');
