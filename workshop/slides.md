@@ -237,6 +237,8 @@ Then the claim says: this account was an active member of this organization, at 
   </div>
 </div>
 
+<p class="bigline" style="margin-top:28px;">All four are fields of one <span class="accent">signed message</span> . If the contract checks it, an attestor signed it.</p>
+
 <!--
 Claims answer four questions, and each answer is a field the contract checks.
 
@@ -247,24 +249,8 @@ The window, the values and the present flags say what was observed, and when. Th
 The subject hash says who or what the claim is about, without revealing it.
 
 The holder and the salt say who can use the claim: the holder binds it to one user, and the salt is the value that feeds the nullifier, so the same observation cannot be accepted twice.
--->
 
----
-
-<!-- _class: sparse -->
-
-## Everything the contract checks is signed
-
-<p class="bigline">All four answers are fields of one <span class="accent">signed message</span>.</p>
-
-<p style="margin-top:24px;">If the contract checks it, an attestor signed it — <em>there is no unsigned side channel</em>.</p>
-
-<blockquote style="margin-top:44px;">Attestors certify <strong>facts</strong>, not decisions.</blockquote>
-
-<!--
-All of those answers are fields of the signed message, which is a signature over a vector of Fields. If the contract checks it, an attestor signed it.
-
-Attestors certify facts, not decisions. The claim says the account was a member. The voting contract decides whether that vote counts.
+All of those answers are fields of one signed message — a signature over a vector of Fields. If the contract checks it, an attestor signed it; there is no unsigned side channel. And attestors certify facts, not decisions: the claim says the account was a member, and the voting contract decides whether that vote counts.
 -->
 
 ---
@@ -327,7 +313,7 @@ Then the app's own circuits run their predicates over the values.
   </div>
 </div>
 
-<p class="muted small" style="margin-top:32px;">The contract does not run the predicate, the app's circuits do.</p>
+<p class="muted small" style="margin-top:32px;">Attestors certify facts, not decisions. The app's circuits decide what the fact means.</p>
 
 <!--
 The client is the dApp. It obtains evidence, requests attestations, collects signatures, and submits the claim to the contract. It assigns each attestor its registry slot, the position of its key in the contract's registry, and fixes the holder and window before collecting.
@@ -351,10 +337,11 @@ The threshold is sealed in the contract at deploy. The client mirrors it for col
 
 <div class="cols" style="margin-top:12px;">
   <div class="col grow panel">
-    <h3>One attestation must satisfy</h3>
+    <h3>The policy pins</h3>
     <ul class="small">
-      <li>what was <strong>observed</strong></li>
-      <li>how raw strings become <strong>values</strong></li>
+      <li>which <strong>source</strong> to observe</li>
+      <li>what counts as <strong>valid evidence</strong></li>
+      <li>how observations become <strong>values</strong></li>
       <li>which <span class="mono">slot</span> each value fills</li>
       <li>what gets <strong>disclosed</strong></li>
     </ul>
@@ -370,11 +357,11 @@ The threshold is sealed in the contract at deploy. The client mirrors it for col
   </div>
 </div>
 
-- A new kind seal its hash, no contract change needed.
+- A new kind seals its hash, no contract change needed.
 - Either all attestors enforce the <strong>same policy</strong> or the threshold is never reached.
 
 <!--
-A policy is what one attestation must satisfy. It says what the observation is, how raw strings become values, which slot each value fills, and what gets disclosed. The exact rules depend on the kind — zkFetch pins the host and the body parsing, for example.
+A policy is the rulebook one attestation must satisfy. It says which source to observe, what counts as valid evidence, how observations become values, which slot each value fills, and what gets disclosed. The exact rules depend on the kind — zkFetch pins the host and the body parsing, for example.
 
 The claim carries no kind. The policy hash stands in for it. Its hash commits to the kind tag, the versioned name of the kind, the policy and the wire version. The contract seals a set of accepted policy hashes.
 
