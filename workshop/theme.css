@@ -1,0 +1,341 @@
+/*
+ * Thoth — planetarium lecture look for Marp (16:9).
+ * Night-dome ground, star-white text, ice-blue chart lines, one gold accent
+ * reserved by law for the threshold ("N of M") moment.
+ * No external fonts or images: font stacks fall back to system fonts.
+ *
+ * Signature: a hairline declination arc across the upper sky, a sparse star
+ * field, chart-plate panels, and gold that appears exactly once per deck beat.
+ */
+
+/* @theme thoth */
+
+:root {
+  --bg: #05070f;
+  --bg-2: #0b1020;
+  --ink: #eef2fa;
+  --ink-2: #b8c4dc;
+  --muted: #7f8db0;
+  --ice: #9fc4ff;
+  --ice-bright: #cfe0ff;
+  --gold: #ffd24a;
+  --ember: #ff7a5c;
+  --rule: rgba(159, 196, 255, 0.28);
+  --rule-strong: rgba(159, 196, 255, 0.6);
+  --display: 'Avenir Next', Futura, 'Century Gothic', 'Trebuchet MS', 'Segoe UI', sans-serif;
+  --sans: 'Inter', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+}
+
+section {
+  width: 1280px;
+  height: 720px;
+  background:
+    radial-gradient(1.6px 1.6px at 11% 16%, rgba(238, 242, 250, 0.9), transparent 60%),
+    radial-gradient(1.2px 1.2px at 24% 64%, rgba(238, 242, 250, 0.5), transparent 60%),
+    radial-gradient(2px 2px at 41% 9%, rgba(159, 196, 255, 0.9), transparent 60%),
+    radial-gradient(1.3px 1.3px at 58% 78%, rgba(255, 210, 74, 0.55), transparent 60%),
+    radial-gradient(1.6px 1.6px at 72% 27%, rgba(238, 242, 250, 0.75), transparent 60%),
+    radial-gradient(1.2px 1.2px at 87% 55%, rgba(159, 196, 255, 0.7), transparent 60%),
+    radial-gradient(1.8px 1.8px at 94% 12%, rgba(238, 242, 250, 0.85), transparent 60%),
+    radial-gradient(1.2px 1.2px at 33% 88%, rgba(255, 122, 92, 0.5), transparent 60%),
+    radial-gradient(circle 620px at 88% -24%, transparent 616px, rgba(159, 196, 255, 0.2) 618px, transparent 621px),
+    radial-gradient(760px 540px at 88% -12%, rgba(52, 84, 180, 0.34), transparent 65%),
+    radial-gradient(820px 560px at -10% 115%, rgba(96, 52, 160, 0.22), transparent 65%),
+    var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 26px;
+  line-height: 1.5;
+  padding: 62px 96px 92px;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+::selection {
+  background: var(--gold);
+  color: var(--bg);
+}
+
+/* Page furniture: observatory mark bottom-left, coordinate folio bottom-right */
+section::before {
+  content: 'THOTH';
+  position: absolute;
+  left: 96px;
+  bottom: 34px;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  color: var(--muted);
+}
+section.cover::before { content: none; }
+
+section::after {
+  content: attr(data-pagination);
+  position: absolute;
+  right: 96px;
+  bottom: 31px;
+  padding: 0; /* marpit base inherits the section's padding here — drop it */
+  font-family: var(--mono);
+  font-size: 17px;
+  color: var(--muted);
+}
+
+/* Coordinate slug above the title */
+.kicker {
+  font-family: var(--mono);
+  font-size: 16px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ice);
+  margin: 0 0 14px;
+}
+
+h1 {
+  font-family: var(--display);
+  font-size: 58px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  margin: 0 0 28px;
+  color: var(--ice-bright);
+}
+h1::after,
+h2::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: var(--rule);
+  margin-top: 18px;
+}
+section.cover h1::after,
+section.cover h2::after { content: none; }
+
+h1 .accent { color: var(--gold); }
+h1 .accent-c { color: var(--ice); }
+
+h2 {
+  font-family: var(--display);
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  margin: 0 0 28px;
+  color: var(--ice-bright);
+}
+h2 .accent { color: var(--gold); }
+h2 .accent-c { color: var(--ice); }
+
+h3 {
+  font-family: var(--sans);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 0 0 14px;
+  color: var(--ice);
+}
+
+p, li { margin: 0 0 12px; }
+
+ul, ol { padding-left: 1.1em; }
+li { margin: 0 0 8px; }
+li::marker { color: var(--ink-2); }
+
+strong { color: #ffffff; font-weight: 700; }
+em { color: var(--ice-bright); font-style: normal; }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.82em;
+  color: var(--ice-bright);
+  background: var(--bg-2);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 2px 9px;
+}
+
+blockquote {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  margin: 6px 0 20px;
+  padding: 18px 8px;
+  font-family: var(--display);
+  font-style: italic;
+  font-size: 32px;
+  line-height: 1.4;
+  color: var(--ice-bright);
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 23px;
+}
+th, td {
+  border-bottom: 1px solid var(--rule);
+  padding: 8px 18px;
+  text-align: left;
+}
+th {
+  color: var(--ice);
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border-bottom: 2px solid var(--rule-strong);
+}
+
+a { color: var(--ice-bright); text-decoration: none; border-bottom: 1px solid var(--rule-strong); }
+
+.muted { color: var(--muted); }
+.small { font-size: 20px; }
+.mono { font-family: var(--mono); }
+
+/* ---------- cover ---------- */
+section.cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  background:
+    radial-gradient(2px 2px at 8% 22%, rgba(238, 242, 250, 0.9), transparent 60%),
+    radial-gradient(1.4px 1.4px at 18% 71%, rgba(238, 242, 250, 0.5), transparent 60%),
+    radial-gradient(2.4px 2.4px at 35% 12%, rgba(159, 196, 255, 0.8), transparent 60%),
+    radial-gradient(1.5px 1.5px at 47% 84%, rgba(238, 242, 250, 0.45), transparent 60%),
+    radial-gradient(2px 2px at 63% 33%, rgba(238, 242, 250, 0.75), transparent 60%),
+    radial-gradient(1.4px 1.4px at 74% 66%, rgba(159, 196, 255, 0.55), transparent 60%),
+    radial-gradient(2.2px 2.2px at 83% 18%, rgba(238, 242, 250, 0.85), transparent 60%),
+    radial-gradient(1.5px 1.5px at 91% 47%, rgba(238, 242, 250, 0.6), transparent 60%),
+    radial-gradient(1.4px 1.4px at 27% 41%, rgba(238, 242, 250, 0.4), transparent 60%),
+    radial-gradient(1.4px 1.4px at 55% 57%, rgba(159, 196, 255, 0.4), transparent 60%),
+    radial-gradient(1.4px 1.4px at 96% 82%, rgba(238, 242, 250, 0.5), transparent 60%),
+    radial-gradient(circle 700px at 88% -24%, transparent 695px, rgba(159, 196, 255, 0.16) 697px, transparent 700px),
+    radial-gradient(900px 640px at 88% -12%, rgba(46, 70, 140, 0.28), transparent 65%),
+    var(--bg);
+}
+section.cover img,
+section.cover img.logo { height: 76px; width: auto; margin-bottom: 52px; }
+
+.sub {
+  font-family: var(--display);
+  font-size: 32px;
+  font-weight: 400;
+  color: var(--ink-2);
+  margin: 0 0 20px;
+}
+section.cover .sub { font-size: 40px; margin: 0 0 48px; }
+
+.status {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ember);
+  border: 1px solid rgba(255, 122, 92, 0.6);
+  border-radius: 999px;
+  padding: 8px 20px;
+}
+
+/* ---------- layout helpers ---------- */
+.cols { display: flex; gap: 36px; align-items: stretch; margin-bottom: 8px; }
+.cols > .col { flex: 1; min-width: 0; }
+.cols > .col.grow { flex: 1.6; }
+
+/* Chart plates: labeled regions of the sky chart */
+.panel {
+  background: rgba(159, 196, 255, 0.045);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  padding: 22px 28px;
+  box-sizing: border-box;
+}
+.panel h3 { margin-top: 0; }
+.panel.cyan {
+  background: rgba(159, 196, 255, 0.1);
+  border-color: rgba(159, 196, 255, 0.85);
+}
+.panel.pink {
+  background: rgba(255, 122, 92, 0.09);
+  border-color: rgba(255, 122, 92, 0.75);
+}
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-bottom: 8px; }
+
+/* ---------- diagrams ---------- */
+.flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin: 12px 0 30px;
+}
+.flow .arrow {
+  font-family: var(--mono);
+  font-size: 30px;
+  color: var(--ice);
+  align-self: center;
+}
+.flow .box { min-width: 200px; text-align: center; display: flex; flex-direction: column; justify-content: center; }
+.box .t { font-weight: 700; color: #ffffff; font-size: 22px; }
+.box .d { font-size: 19px; color: var(--muted); margin-top: 6px; }
+
+.bigline {
+  font-family: var(--display);
+  font-size: 36px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.bigline .accent { color: var(--gold); }
+.bigline .accent-c { color: var(--ice); }
+
+/* The threshold moment: gold, and gold only here */
+.threshold {
+  font-family: var(--display);
+  font-size: 92px;
+  font-weight: 600;
+  color: var(--gold);
+  line-height: 1;
+  text-shadow: 0 0 32px rgba(255, 210, 74, 0.35);
+}
+
+.checklist { padding-left: 1.1em; }
+.checklist li {
+  margin: 0 0 14px;
+}
+
+/* Sparse slides center their content in the frame instead of hanging from the title */
+section.sparse { justify-content: center; }
+
+/* Appendix: deeper sky */
+section.backup {
+  background:
+    radial-gradient(1.4px 1.4px at 14% 24%, rgba(238, 242, 250, 0.55), transparent 60%),
+    radial-gradient(1.8px 1.8px at 38% 12%, rgba(238, 242, 250, 0.6), transparent 60%),
+    radial-gradient(1.3px 1.3px at 66% 20%, rgba(159, 196, 255, 0.5), transparent 60%),
+    radial-gradient(1.6px 1.6px at 84% 38%, rgba(238, 242, 250, 0.65), transparent 60%),
+    radial-gradient(1.2px 1.2px at 52% 42%, rgba(238, 242, 250, 0.35), transparent 60%),
+    var(--bg-2);
+}
+section.backup .kicker { color: var(--ember); }
+section.backup p { margin: 0 0 22px; }
+
+/* demo placeholder styling */
+.ph {
+  font-family: var(--mono);
+  color: var(--ember);
+  background: none;
+  border: 1px dashed rgba(255, 122, 92, 0.6);
+  border-radius: 3px;
+  padding: 0 8px;
+}
