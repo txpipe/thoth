@@ -8,9 +8,9 @@
 // a nullifier the honest submission left behind.
 import { randomBytes } from 'node:crypto';
 import { descriptorOf } from '@txpipe/thoth-attestor';
-import { buildTrustedSet } from '@txpipe/thoth-client';
+import { buildTrustedSet, slotSignaturesOf } from '@txpipe/thoth-client';
 import { jubjubVerifier } from '@txpipe/thoth-client/jubjub';
-import { type Claim, toContractClaim } from '@txpipe/thoth-core/claim';
+import { type Claim, nullifierOf, toContractClaim } from '@txpipe/thoth-core/claim';
 import {
   type ZkFetchEvidence,
   type ZkFetchPolicy,
@@ -32,13 +32,11 @@ import { pureCircuits } from '../artifacts/mock_attestation_bytes/contract/index
 import { jubjubKeyPair, type Submission, submit } from './helpers/acceptance.js';
 import {
   APP_ID,
-  bytesIdOf,
-  DUMMY_SIGNATURE,
   flip,
   makeNotaryKey,
+  nullifierOfByteClaim,
   POLICY_B,
   padded32,
-  splitHalves,
 } from './helpers/fixtures.js';
 import { createPrivateState } from './helpers/private-state.js';
 import { MockAttestationBytesSim } from './helpers/sim.js';
@@ -120,8 +118,8 @@ const collectOptions = (secret: Uint8Array) => ({
   attestorTimeoutMs: 5_000,
 });
 
-// Collect the honest threshold set through the zkFetch client and lay its
-// signatures out at their registry slots, the dummy filling the unqueried one.
+// Collect the honest threshold set through the zkFetch client and name its
+// signatures by their registry slots.
 const collectSubmission = async (): Promise<Submission> => {
   const client = clientWith(
     Object.fromEntries(
@@ -149,12 +147,7 @@ const collectSubmission = async (): Promise<Submission> => {
   );
   const { claim, collected } = await client.collect(request, collectOptions(holderSecret));
   honestClaim = claim;
-  const signatures = registryKeys.map(
-    (_, slot) =>
-      collected.find((entry) => entry.registryIndex === slot)?.attestation.signature ??
-      DUMMY_SIGNATURE,
-  );
-  return { claim: toContractClaim(claim), signatures, commitRand: randomBytes(32) };
+  return { claim: toContractClaim(claim), signatures: slotSignaturesOf(collected) };
 };
 
 // A fresh ledger that seals the app id and the policy the attestors enforced,
@@ -185,11 +178,12 @@ describe('cross-seam acceptance', () => {
       windowStart: BigInt(OBSERVED_AT),
       windowEnd: WINDOW_END,
       present: [true, false, false],
-      bytePresent: [true, true],
+      bytePresent: [true],
       values: [42n, 0n, 0n],
-      byteHalves: splitHalves(padded32(OWNER)),
+      byteValues: [padded32(OWNER)],
     });
-    expect(honest.signatures[2]).toBe(DUMMY_SIGNATURE);
+    // Exactly the threshold, in slot order; the unqueried slot 2 is not named.
+    expect(honest.signatures.map((entry) => entry.registryIndex)).toEqual([0n, 1n]);
   });
 
   it('has every attestor sign the claim context digest the witnesses signed as the salt', () => {
@@ -206,8 +200,17 @@ describe('cross-seam acceptance', () => {
   it('accepts the honest claim end to end', async () => {
     const sim = await freshLedger();
     await submit(sim, honest, holderSecret);
-    expect(sim.ledgerView().B_claimsVault.member(bytesIdOf(honest.claim, honest.commitRand))).toBe(
-      true,
+    expect(sim.ledgerView().B_claimsVault.member(nullifierOfByteClaim(honest.claim))).toBe(true);
+  });
+
+  it('lets the holder open the accepted claim by its off-chain nullifier', async () => {
+    const sim = await freshLedger();
+    await submit(sim, honest, holderSecret);
+    await sim.call(
+      'openAndReadBytes',
+      { ...honest, holderSecret },
+      nullifierOf(honestClaim),
+      padded32(OWNER),
     );
   });
 
@@ -237,16 +240,13 @@ describe('cross-seam acceptance', () => {
     },
     {
       name: 'the byte presence mask',
-      mutate: (c: B_Claim) => ({ ...c, bytePresent: [true, false] }),
+      mutate: (c: B_Claim) => ({ ...c, bytePresent: [false] }),
     },
     {
       name: 'the byte value',
       mutate: (c: B_Claim) => ({
         ...c,
-        byteHalves: [
-          flip(c.byteHalves[0] ?? new Uint8Array(16), 0),
-          c.byteHalves[1] ?? new Uint8Array(16),
-        ],
+        byteValues: [flip(c.byteValues[0] ?? new Uint8Array(32), 0)],
       }),
     },
     // POLICY_B is sealed too, so only the signatures can reject it.

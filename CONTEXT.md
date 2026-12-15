@@ -119,7 +119,7 @@ The measured values of a claim, one per value slot: numbers in the numeric slots
 _Avoid_: Data, payload.
 
 **Byte slot**:
-A value slot carrying a 32-byte string, for facts that are not numbers, such as identifiers (ADR 0009). A parse rule canonicalizes a source's string into the slot, zero-padded: `bytes` keeps its UTF-8 bytes, `hex` and `base64` decode it, and an optional `length` pins the exact byte count. Decoding folds only representations that carry no data, such as hex case; separators and whitespace are data (ADR 0010). The slot is exactly its bytes, and equality is byte equality. In the message and the contract's `Claim` it occupies two 16-byte byte halves (`byteHalves`), which a predicate reassembles in-circuit; the wire layout places them.
+A value slot carrying a 32-byte string, for facts that are not numbers, such as identifiers (ADR 0009). A parse rule canonicalizes a source's string into the slot, zero-padded: `bytes` keeps its UTF-8 bytes, `hex` and `base64` decode it, and an optional `length` pins the exact byte count. Decoding folds only representations that carry no data, such as hex case; separators and whitespace are data (ADR 0010). The slot is exactly its bytes, and equality is byte equality. In the contract's `Claim` and the nullifier's preimage it is one `Bytes<32>` (`byteValues[i]`) with one presence flag (`bytePresent[i]`), so a predicate compares it to a `Bytes<32>` directly; the wire layout places them. An absent byte slot is all zero bytes.
 _Avoid_: Blob, string slot.
 
 **Claim proposal**:
@@ -149,11 +149,11 @@ _Avoid_: Condition.
 ### Signing and collection
 
 **Message**:
-The flat list of field values the attestors sign and the contract rebuilds.
+The seven field values the attestors sign and the contract rebuilds: the claim's version, the layout, the nullifier and the holder. Every other claim field reaches it through the nullifier (ADR 0015).
 _Avoid_: Payload, digest.
 
 **Wire layout**:
-The order and encoding of the message's fields. The [`attestation.compact`](packages/contracts/attestation.compact) header and the table in [docs/DESIGN.md](docs/DESIGN.md#wire-order) write it out; `buildMessage` defines it and `claimToMessage` mirrors it.
+The order and encoding of the message's fields and of the nullifier's preimage, the observation identity. The [`attestation.compact`](packages/contracts/attestation.compact) header and the tables in [docs/DESIGN.md](docs/DESIGN.md#wire-order) write it out; `buildMessage` and the contract's `nullifierOf` define it, and `claimToMessage` and `nullifierOf` in `@txpipe/thoth-core/claim` mirror it. Changing the observation identity is a layout change: it changes what attestors sign.
 _Avoid_: Format, serialization.
 
 **Attestation**:
@@ -161,7 +161,7 @@ The signed artifact one attestor returns: the claim, the message, the public key
 _Avoid_: Proof.
 
 **Attestment**:
-The collected N-of-M set for one claim: the shared claim, its message, and one attestation per answered attestor, each at its registry slot. Not final until the contract accepts it.
+The collected N-of-M set for one claim: the shared claim, its message, and one attestation per answered attestor, each tagged with its registry slot. Not final until the contract accepts it.
 _Avoid_: Collection, bundle, proof.
 
 **Trusted set**:
@@ -173,7 +173,7 @@ One entry of a trusted set: an attestor's descriptor paired with the registry sl
 _Avoid_: Pinned attestor, entry.
 
 **Registry slot**:
-The position of an attestor's key in the app's registry, `registryIndex` in code. The app assigns it; the attestor does not know it. Signatures are placed by it and by nothing else.
+The position of an attestor's key in the app's registry, `registryIndex` in code. The app assigns it; the attestor does not know it. Each signature the contract checks names its slot, and the slot comes from the trusted set and from nothing else.
 _Avoid_: Attestor index, rank.
 
 **Collection options**:
@@ -183,19 +183,19 @@ _Avoid_: Intent, claim context, request.
 ### On-chain
 
 **Registry**:
-The pinned attestor public keys in a contract, sealed at deploy. Signatures are checked positionally against it.
+The pinned attestor public keys in a contract, sealed at deploy, one per registry slot. Each signature is checked against the key of the slot it names; which slots signed stays private (ADR 0017).
 _Avoid_: Trusted set.
 
 **Threshold**:
-The N in N-of-M: how many registry keys must sign the same message.
+The N in N-of-M: how many registry keys must sign the same message. The contract takes exactly N signatures from N distinct registry slots, in increasing slot order, and every one must verify.
 _Avoid_: Quorum, majority.
 
 **Nullifier**:
-The hash of the observation identity. The contract stores it so the same observation is not accepted twice. It is public. In zkFetch it hashes a secret salt, so a guess at a claim's values cannot be confirmed by recomputing it; a chain-event kind's salt is public, so the nullifier reveals which event the claim attests (ADR 0012, ADR 0014).
+The SHA-256 of the observation identity. The attestors sign it in the message, and the contract keys the claims vault by it, so the same observation is not accepted twice. It is public. In zkFetch it hashes a secret salt, so a guess at a claim's values cannot be confirmed by recomputing it; a chain-event kind's salt is public, so the nullifier reveals which event the claim attests (ADR 0012, ADR 0014).
 _Avoid_: Replay marker, nonce.
 
 **Claims vault**:
-The store of accepted claims, keyed by a commitment. It does not store claim values on-chain.
+The store of accepted claims, keyed by their nullifier. Each entry holds the vault pseudonym and the window, not the claim values. A holder opens a claim with its nullifier and their secret and gets back its observation identity (ADR 0016).
 _Avoid_: Vault, storage.
 
 ## Relationships
@@ -203,4 +203,4 @@ _Avoid_: Vault, storage.
 - A **kind** has one **law**; many **attestors** run it, each trusting its own **witness** (zkFetch) or its own chain source (chain-event kinds).
 - A **policy** belongs to one law; its **policyHash** is what the contract seals.
 - An **observation** produces one **claim** for each app id and slot count; the **nullifier** keys on its **observation identity**, so the same claim cannot be accepted twice ([details](packages/contracts/README.md#guarantees-and-limits)).
-- An **attestment** is N **attestations** over one **message**, each placed at its **registry slot** from the **trusted set**.
+- An **attestment** is N **attestations** over one **message**, each named by its **registry slot** from the **trusted set**.

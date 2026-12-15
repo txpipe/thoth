@@ -327,10 +327,16 @@ describe('buildTrustedSet', () => {
     ).toThrow(expect.objectContaining({ reason: 'registry-index' }));
   });
 
-  it.each([0, -1, 1.5])('rejects the registry size %s', (registrySize) => {
+  it.each([0, -1, 1.5, 65_537])('rejects the registry size %s', (registrySize) => {
     expect(() =>
       buildTrustedSet({ registrySize, attestors: [{ attestor, registryIndex: 0 }] }),
     ).toThrow(expect.objectContaining({ reason: 'registry-size' }));
+  });
+
+  it('accepts the largest registry a Uint<16> slot can address', () => {
+    expect(() =>
+      buildTrustedSet({ registrySize: 65_536, attestors: [{ attestor, registryIndex: 65_535 }] }),
+    ).not.toThrow();
   });
 
   it('rejects an empty set', () => {

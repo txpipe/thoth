@@ -45,7 +45,7 @@ export class InvalidTrustedSetError extends Error {
 
   constructor(attestorId: string, reason: TrustedSetInvariant) {
     const detail: Record<TrustedSetInvariant, string> = {
-      'registry-size': 'the registry size is not a positive integer',
+      'registry-size': 'the registry size is not an integer in [1, 65536]',
       empty: 'the trusted set is empty',
       'duplicate-id': `attestor "${attestorId}" appears more than once`,
       'registry-index': `attestor "${attestorId}" has a registryIndex outside the registry`,

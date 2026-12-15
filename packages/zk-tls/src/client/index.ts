@@ -179,7 +179,7 @@ export interface ZkFetchClientConfig<V extends number, PK, S> {
   readonly appId: Uint8Array;
   /** The contract's `#V`. */
   readonly valueSlots: V;
-  /** Half the contract's `#B`: each byte value takes two halves. Defaults to `0`. */
+  /** The contract's `#W`. Defaults to `0`. */
   readonly byteSlots?: number;
   /** One evidence source per attestor id, each pointing at that attestor's own witness. */
   readonly provers: Readonly<Record<string, ZkFetchProver>>;
@@ -390,9 +390,10 @@ export type ZkFetchAttestationInput = AttestationInput<
 >;
 
 /**
- * Ask the selected attestors to sign the shared claim and vet each answer.
- * The contract counts the threshold; the client only checks that every
- * collected attestation commits to the same message.
+ * Ask the selected attestors to sign the shared claim and vet each answer,
+ * one attestation per attestor asked. The contract takes exactly N signatures;
+ * the client only checks that every collected attestation commits to the same
+ * message.
  *
  * @throws `AttestorNotInTrustedSetError` if an id is not in the trusted set.
  * @throws `AttestationMismatchError` on the first rejected attestation.
