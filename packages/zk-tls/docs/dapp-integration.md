@@ -356,13 +356,18 @@ each signature at its slot in the contract's fixed signature vector and call
 [wire order](../../../docs/DESIGN.md#wire-order) shows that shape.
 
 ```ts
-import { toContractClaim } from '@txpipe/thoth-core/claim';
+import { nullifierOf, toContractClaim } from '@txpipe/thoth-core/claim';
 
-// In getAttestationWitness:
-const claim = toContractClaim(attestment.claim);
+// In your contract's getAttestationWitness:
+return [toContractClaim(attestment.claim), signatures];
+
+// Off-chain, the vault key your predicate opens the claim with:
+const nullifier = nullifierOf(attestment.claim);
 ```
 
-See `@txpipe/thoth-contracts` for the circuit and the registry wiring.
+Pass `nullifier` to your predicate circuit, which opens the claim with
+`openClaim(nullifier)` and the holder secret. See `@txpipe/thoth-contracts`
+for the circuit and the registry wiring.
 
 Replay protection keys on the signed observation: app id, policy hash, subject
 hash, salt, window, values and `present`. The salt is the claim context digest
