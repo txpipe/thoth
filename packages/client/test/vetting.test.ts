@@ -302,14 +302,44 @@ describe('buildTrustedSet', () => {
     expect(memberOf(set, 'alice').registryIndex).toBe(2);
   });
 
+  it('reads each descriptor id and publicKey once during validation', () => {
+    let idReads = 0;
+    let keyReads = 0;
+    const flaky = {
+      definition: bob.definition,
+      get id() {
+        return idReads++ === 0 ? 'bob' : 'alice';
+      },
+      get publicKey() {
+        return keyReads++ === 0 ? bob.publicKey : attestor.publicKey;
+      },
+    };
+    const set = buildTrustedSet({
+      registrySize: 3,
+      attestors: [
+        { attestor, registryIndex: 0 },
+        { attestor: flaky, registryIndex: 1 },
+      ],
+    });
+
+    expect(idReads).toBe(1);
+    expect(keyReads).toBe(1);
+    expect(set.attestors).toHaveLength(2);
+  });
+
   it('freezes the set, its array and its members, but not the descriptors', () => {
-    const member = { attestor, registryIndex: 2 };
-    const set = buildTrustedSet({ registrySize: 3, attestors: [member] });
+    const members = [
+      { attestor, registryIndex: 0 },
+      { attestor: bob, registryIndex: 2 },
+    ];
+    const set = buildTrustedSet({ registrySize: 3, attestors: members });
 
     expect(Object.isFrozen(set)).toBe(true);
     expect(Object.isFrozen(set.attestors)).toBe(true);
     expect(Object.isFrozen(memberOf(set, 'alice'))).toBe(true);
+    expect(Object.isFrozen(memberOf(set, 'bob'))).toBe(true);
     expect(Object.isFrozen(attestor)).toBe(false);
+    expect(Object.isFrozen(bob)).toBe(false);
   });
 
   it('bounds slots by the on-chain registry size, not by the set size', () => {
@@ -341,6 +371,15 @@ describe('buildTrustedSet', () => {
 
   it('rejects an empty set', () => {
     expect(() => buildTrustedSet({ registrySize: 3, attestors: [] })).toThrow(
+      expect.objectContaining({ reason: 'empty' }),
+    );
+  });
+
+  it('rejects an input whose iterator yields no members despite a non-zero length', () => {
+    const emptyIterable = Object.assign([{ attestor, registryIndex: 0 }], {
+      [Symbol.iterator]: function* () {},
+    });
+    expect(() => buildTrustedSet({ registrySize: 3, attestors: emptyIterable })).toThrow(
       expect.objectContaining({ reason: 'empty' }),
     );
   });

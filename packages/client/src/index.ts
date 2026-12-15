@@ -96,9 +96,6 @@ export function buildTrustedSet<
   if (!Number.isSafeInteger(registrySize) || registrySize < 1 || registrySize > MAX_REGISTRY_SIZE) {
     throw new InvalidTrustedSetError('', 'registry-size');
   }
-  if (attestors.length === 0) {
-    throw new InvalidTrustedSetError('', 'empty');
-  }
   const ids = new Set<string>();
   const slots = new Set<number>();
   const keys: PK[] = [];
@@ -106,22 +103,26 @@ export function buildTrustedSet<
   // value to the checks and another to the copy.
   const pinned: TrustedAttestor<D, PK>[] = [];
   for (const { attestor, registryIndex } of attestors) {
-    if (ids.has(attestor.id)) {
-      throw new InvalidTrustedSetError(attestor.id, 'duplicate-id');
+    const { id, publicKey } = attestor;
+    if (ids.has(id)) {
+      throw new InvalidTrustedSetError(id, 'duplicate-id');
     }
-    if (keys.some((key) => structuredEquals(key, attestor.publicKey))) {
-      throw new InvalidTrustedSetError(attestor.id, 'duplicate-key');
+    if (keys.some((key) => structuredEquals(key, publicKey))) {
+      throw new InvalidTrustedSetError(id, 'duplicate-key');
     }
     if (!isSlotOf(registrySize, registryIndex)) {
-      throw new InvalidTrustedSetError(attestor.id, 'registry-index');
+      throw new InvalidTrustedSetError(id, 'registry-index');
     }
     if (slots.has(registryIndex)) {
-      throw new InvalidTrustedSetError(attestor.id, 'duplicate-slot');
+      throw new InvalidTrustedSetError(id, 'duplicate-slot');
     }
-    ids.add(attestor.id);
-    keys.push(attestor.publicKey);
+    ids.add(id);
+    keys.push(publicKey);
     slots.add(registryIndex);
     pinned.push(Object.freeze({ attestor, registryIndex }));
+  }
+  if (pinned.length === 0) {
+    throw new InvalidTrustedSetError('', 'empty');
   }
   return Object.freeze({
     registrySize,
