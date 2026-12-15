@@ -115,12 +115,18 @@ const classifyThrown = (
     // relays the handshake and fetches certificates. Its RPC handler answers a
     // socket error there (connection refused, DNS failure, reset) as
     // `ERROR_INTERNAL`, so that code in this step is taken as the source being
-    // unreachable. The witness also checks the app's auth request in this step,
-    // and a malformed signature there surfaces as `ERROR_INTERNAL` too: that
-    // rare app misconfiguration is reported as `transport`.
+    // unreachable. The witness also checks the app's auth request on
+    // connection: it answers a missing, expired or forged one with
+    // `ERROR_AUTHENTICATION_FAILED`, one it was not configured to expect or an
+    // unsupported client with `ERROR_BAD_REQUEST`, and a malformed signature
+    // with `ERROR_INTERNAL`. Each means the app cannot use this witness as
+    // configured, so it is reported with the unreachable cases as `transport`.
+    // After connecting, `ERROR_BAD_REQUEST` is about the claim and stays unclassified.
     if (
       TRANSPORT_CODES.has(error.code) ||
-      (error.code === 'ERROR_INTERNAL' && step === 'connecting')
+      error.code === 'ERROR_AUTHENTICATION_FAILED' ||
+      ((error.code === 'ERROR_INTERNAL' || error.code === 'ERROR_BAD_REQUEST') &&
+        step === 'connecting')
     ) {
       return new ZkFetchProverError('transport', { cause: error });
     }
