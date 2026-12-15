@@ -81,7 +81,10 @@ witness host gives the same address.
 The dApp sends the raw input over the transport. The attestor parses it with
 its own schemas, requires every policy slot to fit the proposal's slot counts,
 and runs the checks of `createZkFetchDefinition({ witnessAddress })`'s `verify`
-before signing:
+before signing. Each parse of a policy compiles every regex in it with RE2, so
+the attestor parses the policy once, with `parseZkFetchPolicy(policy, limits)`,
+and every check below reads that parse. Called on its own, `verify` parses the
+policy itself, after the witness and proof checks:
 
 1. The evidence's `attestorAddress` must be your `witnessAddress`, compared
    case-insensitively. This runs before the proof check, so evidence from any
