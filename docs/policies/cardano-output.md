@@ -50,9 +50,9 @@ export const policy: CardanoPolicy = {
 export const policyHash = cardanoPolicyHashOf(policy);
 ```
 
-The contract needs three numeric slots (`#V` 3) and one byte value (`#B` 2;
-each 32-byte value is two 16-byte halves). It seals `policyHash`. Add
-`outputIndex` to the slot map if your predicate reads it in-circuit.
+The contract needs three numeric slots (`#V` 3) and one byte slot (`#W` 1). It
+seals `policyHash`. Add `outputIndex` to the slot map if your predicate reads
+it in-circuit.
 
 ## What it certifies
 
