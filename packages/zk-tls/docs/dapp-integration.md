@@ -208,6 +208,15 @@ Reclaim compares byte for byte. The subject keeps that spelling, so pass the
 `%2A` form to `zkFetchSubjectOf` when you compute the subject hash your
 contract expects.
 
+The signed URL cannot contain `#` or a second `?`. The witness checks the sent
+request against the text between the URL's first and second `?`, fragment
+included, while the subject hashes the query up to the `#`, every later `?`
+included. With either character in the URL, the subject would name query text
+that was never sent or miss text that was. The client and the attestor refuse
+both, also when a tab or line break splits them. Write a literal `?` or `#` in
+the path or query as `%3F` or `%23`, which both sides compare byte for byte, and
+pass that form to `zkFetchSubjectOf` too.
+
 The subject hash binds the **signed** body. An empty body contributes
 `sha256('')` and does not bind the body the witness sent: the witness checks the
 sent body only when the signed body is non-empty. The policy's

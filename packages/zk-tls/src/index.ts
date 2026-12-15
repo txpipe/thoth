@@ -1238,11 +1238,11 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
 
 /**
  * Check evidence against the policy: the signed request carries no
- * `{{param}}` template or URL `*`, the attested URL is HTTPS on an allowed
- * host, the signed request body carries no `*` and satisfies the policy's body
- * mode, the signed disclosure rules equal the policy's canonical form, and
- * every required slot is certifiable. `responseText` is not witness-signed and
- * takes no part.
+ * `{{param}}` template, and its URL no `*`, `#` or second `?`; the attested
+ * URL is HTTPS on an allowed host, the signed request body carries no `*` and
+ * satisfies the policy's body mode, the signed disclosure rules equal the
+ * policy's canonical form, and every required slot is certifiable.
+ * `responseText` is not witness-signed and takes no part.
  *
  * The policy is parsed with {@link zkFetchPolicySchema} first, so a missing
  * `bodyPolicy` or the empty body's pin fails here rather than later.
@@ -1275,6 +1275,16 @@ export const assertEvidenceMatchesPolicy = (
   // which request bytes it redacts, so each one leaves a sent byte unbound. `%2A` stays literal.
   if (signedUrlText.includes('*')) {
     throw new Error('the signed request url cannot contain *');
+  }
+  // Reclaim checks the sent query against the text between the signed URL's first and second
+  // `?`, keeping any `#`, while the subject hashes WHATWG's `search`, which runs to the end of the
+  // query and drops the fragment. A second `?` or a `#` makes the two differ, so the subject would
+  // bind bytes never sent or miss bytes sent. `%3F` and `%23` stay literal on both sides.
+  if (signedUrlText.includes('#')) {
+    throw new Error('the signed request url cannot contain #');
+  }
+  if (signedUrlText.indexOf('?') !== signedUrlText.lastIndexOf('?')) {
+    throw new Error('the signed request url cannot contain more than one ?');
   }
   const url = new URL(parameters.url);
   // Host parsing decodes `%2A` and maps a full-width `＊` to `*`, and Reclaim compares the Host
