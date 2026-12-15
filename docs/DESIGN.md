@@ -90,19 +90,19 @@ claim's version, the layout, and the nullifier and the holder
 ([ADR 0015](adr/0015-attestors-sign-the-nullifier.md)). `buildMessage` in
 [`attestation.compact`](../packages/contracts/attestation.compact) defines it;
 `claimToMessage` and `nullifierOf` in `@txpipe/thoth-core/claim` mirror it, and
-a parity test keeps them equal. A 32-byte value is two fields: byte 31, then
-bytes 0–30 read little-endian (byte 0 least significant, the runtime's
-`convertBytesToUint` convention).
+a parity test keeps them equal. A 32-byte value is two fields: bytes 0–30 read
+little-endian (byte 0 least significant, the runtime's `convertBytesToUint`
+convention), then byte 31.
 
 | Index | Field              | Encoding                                                 |
 | ----- | ------------------ | -------------------------------------------------------- |
 | 0     | `version`          | `1`                                                      |
 | 1     | `V`                | the numeric slot count; the contract writes its own `#V` |
 | 2     | `W`                | the byte slot count; the contract writes its own `#W`    |
-| 3     | `nullifier[31]`    | byte 31 of the nullifier                                 |
-| 4     | `nullifier[0..31]` | bytes 0–30 of the nullifier, little-endian               |
-| 5     | `holder[31]`       | byte 31 of `holder`                                      |
-| 6     | `holder[0..31]`    | bytes 0–30 of `holder`, little-endian                    |
+| 3     | `nullifier[0..31]` | bytes 0–30 of the nullifier, little-endian               |
+| 4     | `nullifier[31]`    | byte 31 of the nullifier                                 |
+| 5     | `holder[0..31]`    | bytes 0–30 of `holder`, little-endian                    |
+| 6     | `holder[31]`       | byte 31 of `holder`                                      |
 
 The nullifier is the SHA-256 (`persistentHash`) of the observation identity:
 every claim field but `version` and `holder`, 136 + 9V + 33W bytes in this

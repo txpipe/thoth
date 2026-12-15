@@ -54,10 +54,10 @@ describe('mock attestation', () => {
         1n,
         3n, // V
         0n, // W
-        BigInt(nullifier[31] ?? -1),
         le(nullifier.slice(0, 31)),
-        6n,
+        BigInt(nullifier[31] ?? -1),
         3n + (4n << 240n),
+        6n,
       ]);
     });
 

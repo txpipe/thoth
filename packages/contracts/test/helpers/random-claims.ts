@@ -3,14 +3,18 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { Claim } from '@txpipe/thoth-core/claim';
 
-// A malformed seed would silently draw another stream than the run it means to
-// replay, so anything but a safe integer throws.
-const seedFrom = (value: string | undefined): number => {
+/**
+ * Parse `THOTH_SEED` into a safe integer, or draw a fresh seed when unset or empty.
+ *
+ * @throws {Error} when `value` is non-empty and not a safe integer (including whitespace-only strings).
+ */
+export const seedFrom = (value: string | undefined): number => {
   if (value === undefined || value === '') {
     return randomInt(2 ** 31);
   }
-  const seed = Number(value);
-  if (!Number.isSafeInteger(seed)) {
+  const trimmed = value.trim();
+  const seed = Number(trimmed);
+  if (trimmed === '' || !Number.isSafeInteger(seed)) {
     throw new Error(`THOTH_SEED must be a safe integer, got '${value}'`);
   }
   return seed;

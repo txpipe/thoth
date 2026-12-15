@@ -19,7 +19,7 @@ import { pureCircuits as bytesPureCircuits } from '../artifacts/mock_attestation
 import { pureCircuits as layoutPureCircuits } from '../artifacts/mock_attestation_layout/contract/index.js';
 import { atSlots, DEFAULT_HOLDER_SECRET, makeClaim, makeNotaryKey } from './helpers/fixtures.js';
 import { createPrivateState } from './helpers/private-state.js';
-import { RUNS, randomClaim, SEED, SeededRandom } from './helpers/random-claims.js';
+import { RUNS, randomClaim, SEED, SeededRandom, seedFrom } from './helpers/random-claims.js';
 import { signMessage } from './helpers/sign.js';
 import { MockAttestationSim } from './helpers/sim.js';
 
@@ -60,6 +60,19 @@ describe.each(mocks)(`off-chain parity over random claims, $name (seed ${SEED})`
         mock.circuits.message(toContractClaim(claim)),
       );
     });
+  });
+});
+
+describe('THOTH_SEED parsing', () => {
+  it('accepts safe integers and draws a fresh integer when unset or empty', () => {
+    expect(seedFrom('0')).toBe(0);
+    expect(seedFrom('42')).toBe(42);
+    expect(Number.isSafeInteger(seedFrom(undefined))).toBe(true);
+    expect(Number.isSafeInteger(seedFrom(''))).toBe(true);
+  });
+
+  it.each(['   ', 'abc', '1.5', '9007199254740992'])('rejects %j', (bad) => {
+    expect(() => seedFrom(bad)).toThrow(`THOTH_SEED must be a safe integer, got '${bad}'`);
   });
 });
 
