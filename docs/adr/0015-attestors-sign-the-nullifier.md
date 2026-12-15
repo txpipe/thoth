@@ -11,8 +11,8 @@ The message signs the layout because the nullifier hashes a plain concatenation 
 Considered options:
 
 - Sign a Poseidon digest of the claim (one field). Same cost, but the signed message then rests on Poseidon collision resistance, while replay protection and the vault already rest on SHA-256.
-- Sign each field as native field elements (limbs). No new assumption, but 1,600 to 4,300 more rows, and it reaches `k = 15` first as the layout grows.
-- Sign a separate SHA-256 of the whole claim, to keep attestors independent of the nullifier. It costs a second hash and puts `verifyAttestation` back at about 19,000 rows.
+- Sign each field as native field elements (limbs). No new assumption, but more rows (1,600 to 4,300 more on the full #309 stack), so it crosses into the next `k` bucket first as the layout grows.
+- Sign a separate SHA-256 of the whole claim, to keep attestors independent of the nullifier. It adds a second hash (~7,700 rows), which on the full #309 stack pushes `verifyAttestation` from `k = 14` back up to `k = 15` (about 19,000 and 20,900 rows).
 
 All three, like this one, depend on Midnight's Poseidon through the Schnorr challenge.
 
