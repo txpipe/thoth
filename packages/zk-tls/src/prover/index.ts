@@ -60,8 +60,12 @@ const loadCore = (): Promise<AttestorCore> => {
   return corePromise;
 };
 
-/** Reclaim error codes for a witness, proxy, or source the prover could not reach. */
+/**
+ * Reclaim error codes reported as `transport` at any step: a witness, proxy,
+ * or source the prover could not reach, or a witness that rejected the auth request.
+ */
 const TRANSPORT_CODES: ReadonlySet<string> = new Set([
+  'ERROR_AUTHENTICATION_FAILED',
   'ERROR_NETWORK_ERROR',
   'ERROR_TIMEOUT',
   'ERROR_CERTIFICATE_FETCH_FAILED',
@@ -124,7 +128,6 @@ const classifyThrown = (
     // After connecting, `ERROR_BAD_REQUEST` is about the claim and stays unclassified.
     if (
       TRANSPORT_CODES.has(error.code) ||
-      error.code === 'ERROR_AUTHENTICATION_FAILED' ||
       ((error.code === 'ERROR_INTERNAL' || error.code === 'ERROR_BAD_REQUEST') &&
         step === 'connecting')
     ) {
@@ -171,7 +174,8 @@ export const zkFetchProver = (config: ZkFetchProverConfig): ZkFetchProver => {
      * Fetch `request` through the configured witness.
      *
      * @throws {@link ZkFetchProverError} if the witness or the source cannot be
-     *   reached, or the response fails the request's redactions or `responseMatches`.
+     *   reached, the witness rejects the session or the auth request, or the response
+     *   fails the request's redactions or `responseMatches`.
      * @throws if the native `re2` module does not load, the prover fails otherwise,
      *   the witness refuses the claim, or it returns no signed claim.
      */
