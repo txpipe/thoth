@@ -611,6 +611,62 @@ describe('test-key witness', () => {
     await expect(attestWith(aliceAttestor, evidence)).resolves.toBeDefined();
   });
 
+  // Reclaim splits the signed URL on `?` without stripping `#`, while WHATWG URL parsing drops
+  // the fragment, so a `#` leaves bytes sent on the wire unbound by the subject.
+  it.each([
+    'https://api.example.com/x?a=1#f',
+    'https://api.example.com/x#f?b',
+    'https://api.example.com/x#',
+    'https://api.example.com/x?a=1\t#f',
+    'https://api.example.com/x\n#f',
+    'https://api.example.com/x\r#f',
+  ])('refuses a signed request URL containing #, case %#', async (url) => {
+    const evidence = await observe(alice, { parameters: { ...PARAMETERS, url } });
+    // The client runs this same check before contacting an attestor.
+    expect(() => assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy)).toThrow(
+      /the signed request url cannot contain #/,
+    );
+    const sign = vi.spyOn(aliceAttestor.signer, 'sign');
+    await expect(attestWith(aliceAttestor, evidence)).rejects.toThrow(
+      /the signed request url cannot contain #/,
+    );
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  // Reclaim keeps only the segment between the first and second `?`, while WHATWG `url.search`
+  // keeps every later `?`, so anything from the second `?` onward is hashed without being sent.
+  it.each([
+    'https://api.example.com/x?a=1?b=2',
+    'https://api.example.com/x??b',
+    'https://api.example.com/x?a=1?',
+    'https://api.example.com/x?a=1?\nb=2',
+    'https://api.example.com/x?a=1\t?b=2',
+    'https://api.example.com/x?a=1\r?b=2',
+  ])('refuses a signed request URL containing more than one ?, case %#', async (url) => {
+    const evidence = await observe(alice, { parameters: { ...PARAMETERS, url } });
+    // The client runs this same check before contacting an attestor.
+    expect(() => assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy)).toThrow(
+      /the signed request url cannot contain more than one \?/,
+    );
+    const sign = vi.spyOn(aliceAttestor.signer, 'sign');
+    await expect(attestWith(aliceAttestor, evidence)).rejects.toThrow(
+      /the signed request url cannot contain more than one \?/,
+    );
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'https://api.example.com/x?a=1%3Fb',
+    'https://api.example.com/x%23y',
+    'https://api.example.com/x?a=1%23f',
+  ])('accepts a signed URL that spells a literal ? or # as %3F or %23, case %#', async (url) => {
+    const evidence = await observe(alice, { parameters: { ...PARAMETERS, url } });
+    expect(assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy)).toBe(
+      'api.example.com',
+    );
+    await expect(attestWith(aliceAttestor, evidence)).resolves.toBeDefined();
+  });
+
   it('is rejected when the claim identifier does not match its signed content', async () => {
     const evidence = await observe(alice);
     const forged = {
