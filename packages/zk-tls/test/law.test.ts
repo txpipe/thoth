@@ -222,6 +222,172 @@ describe('zkFetchPolicySchema slot groups', () => {
   });
 });
 
+describe('zkFetchPolicySchema response match group names', () => {
+  const policyWith = (
+    name: string,
+    responseMatches: ZkFetchPolicy['responseMatches'],
+    responseRedactions: ZkFetchPolicy['responseRedactions'] = [],
+  ) => ({
+    allowedHosts: ['api.github.com'],
+    slots: [{ slot: 0, name, parse: 'int' }],
+    bodyPolicy: 'ignored',
+    responseMatches,
+    responseRedactions,
+  });
+  const regex = (value: string) => ({ type: 'regex' as const, value });
+  const contains = (value: string) => ({ type: 'contains' as const, value });
+
+  const expectGroupIssue = (
+    parsed: ReturnType<typeof zkFetchPolicySchema.safeParse>,
+    matchIndex: number,
+    group: string,
+  ) => {
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues).toContainEqual(
+        expect.objectContaining({
+          path: ['responseMatches', matchIndex, 'value'],
+          message: expect.stringContaining(group),
+        }),
+      );
+    }
+  };
+
+  it('refuses a group name declared by two regex matches, reporting the second match', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [regex('"a":(?<balance>\\d+)'), regex('"b":(?<balance>\\d+)')]),
+    );
+    expectGroupIssue(parsed, 1, 'balance');
+    if (!parsed.success) {
+      expect(parsed.error.issues.map((issue) => issue.path)).not.toContainEqual([
+        'responseMatches',
+        0,
+        'value',
+      ]);
+    }
+  });
+
+  it('reports a duplicate group on the second regex match index across intervening matches', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('"a":(?<balance>\\d+)'),
+        contains('ok'),
+        regex('"other":(?<score>\\d+)'),
+        regex('"b":(?<balance>\\d+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 3, 'balance');
+    if (!parsed.success) {
+      for (const index of [0, 1, 2]) {
+        expect(parsed.error.issues.map((issue) => issue.path)).not.toContainEqual([
+          'responseMatches',
+          index,
+          'value',
+        ]);
+      }
+    }
+  });
+
+  it('refuses a duplicate group name that no slot reads', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('"balance":(?<balance>\\d+),"tag":(?<tag>\\w+)'),
+        regex('"other":(?<tag>\\w+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 1, 'tag');
+  });
+
+  it('refuses a duplicate group even when one occurrence cannot match', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        regex('a^b(?<tag>\\w+)'),
+        regex('(?<tag>\\w+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 2, 'tag');
+  });
+
+  it('refuses a (?P<name> group that duplicates a (?<name> group', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [regex('"a":(?<balance>\\d+)'), regex('"b":(?P<balance>\\d+)')]),
+    );
+    expectGroupIssue(parsed, 1, 'balance');
+  });
+
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf'])(
+    'refuses Object.prototype group name %s',
+    (name) => {
+      const parsed = zkFetchPolicySchema.safeParse(
+        policyWith('balance', [regex(`(?<balance>\\d+)(?<${name}>\\w+)`)]),
+      );
+      expectGroupIssue(parsed, 0, name);
+    },
+  );
+
+  it('reports an Object.prototype group name at the declaring match index', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        contains('constructor'),
+        regex('(?P<toString>\\w+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 2, 'toString');
+    if (!parsed.success) {
+      for (const index of [0, 1]) {
+        expect(parsed.error.issues.map((issue) => issue.path)).not.toContainEqual([
+          'responseMatches',
+          index,
+          'value',
+        ]);
+      }
+    }
+  });
+
+  it.each(['myconstructor', 'constructorX', 'proto', 'toStringValue', 'my_hasOwnProperty'])(
+    'accepts a group name that merely contains a prototype property name: %s',
+    (name) => {
+      const parsed = zkFetchPolicySchema.safeParse(policyWith(name, [regex(`(?<${name}>\\d+)`)]));
+      expect(parsed.success).toBe(true);
+    },
+  );
+
+  it('accepts a contains match whose text looks like a duplicate or prototype group', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        contains('(?<balance>\\d+)'),
+        contains('(?<constructor>\\w+)'),
+      ]),
+    );
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts a redaction regex that repeats a match group or names a prototype property', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith(
+        'balance',
+        [regex('(?<balance>\\d+)')],
+        [{ regex: '(?<balance>\\d+)' }, { regex: '(?<constructor>\\w+)' }],
+      ),
+    );
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts group-like literal text in another regex match', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        regex('\\(?<balance>a\\)'),
+        regex('\\Q(?<constructor>\\E'),
+      ]),
+    );
+    expect(parsed.success).toBe(true);
+  });
+});
+
 describe('zkFetchPolicySchema claimVersion', () => {
   const policyWith = (claimVersion: bigint) => ({
     allowedHosts: ['api.github.com'],
