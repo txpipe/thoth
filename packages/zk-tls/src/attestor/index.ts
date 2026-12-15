@@ -181,7 +181,8 @@ const assertClaimMatchesParsedContext = (options: {
 /**
  * The parse behind each policy `attest` hands to `verify`, so `verify` checks
  * that policy without parsing it again. The key is the parse's own copy, which
- * never leaves the attestor; `verify` parses any other policy itself.
+ * never leaves the attestor. `verify` takes the entry out on its first read, so
+ * no later call can reuse it; it parses any other policy itself.
  */
 const attestParses = new WeakMap<ZkFetchPolicy, ParsedZkFetchPolicy>();
 
@@ -206,7 +207,8 @@ const resolveZkFetchLimits = (limits: Partial<ZkFetchLimits> = {}): ZkFetchLimit
     }
     resolved[key as keyof ZkFetchLimits] = value;
   }
-  return resolved;
+  // Frozen, so the capped schemas built from it can be built once and cached.
+  return Object.freeze(resolved);
 };
 
 /**
@@ -241,9 +243,13 @@ export function createZkFetchDefinition(options: { witnessAddress: string }): Zk
     verify: async (
       input: AttestationInput<ZkFetchPolicy, ZkFetchEvidence, Claim<number, number>>,
     ) => {
-      const parsed = attestParses.get(input.policy) ?? parseZkFetchPolicy(input.policy);
-      const policy = parsed.policy;
-      assertPolicySlotsInRange(policy, input.claim.values.length, input.claim.byteValues.length);
+      const fromAttest = attestParses.get(input.policy);
+      attestParses.delete(input.policy);
+      assertPolicySlotsInRange(
+        fromAttest?.policy ?? input.policy,
+        input.claim.values.length,
+        input.claim.byteValues.length,
+      );
       // The proof check only shows that the evidence's own `attestorAddress`
       // signed it. Without this check, a client could run its own witness, sign
       // any response, and have it certified.
@@ -253,6 +259,15 @@ export function createZkFetchDefinition(options: { witnessAddress: string }): Zk
         );
       }
       const verified = await verifyZkFetchProof(input.evidence);
+      // Parsed after the witness and proof checks: a parse compiles every regex in
+      // the policy, so evidence from another witness costs no parse.
+      const parsed = fromAttest ?? parseZkFetchPolicy(input.policy);
+      const policy = parsed.policy;
+      if (fromAttest === undefined) {
+        // The early check read the caller's object, which could change during the
+        // proof check; the slots every later check reads are the parse's.
+        assertPolicySlotsInRange(policy, input.claim.values.length, input.claim.byteValues.length);
+      }
       parsed.assertEvidenceMatches(verified);
       assertObservationInWindow({ claim: input.claim, verified });
       assertClaimMatchesSubject({ claim: input.claim, verified });
@@ -319,13 +334,17 @@ export function zkFetchAttestor<PK, S>(parts: {
       // and the policy is the caller's: parse it once and hand that parse to every check.
       const parsedPolicy = parseZkFetchPolicy(input.policy, resolvedLimits);
       const policy = parsedPolicy.policy;
-      attestParses.set(policy, parsedPolicy);
       const evidence = capped.evidence.parse(input.evidence);
       // The claim schema parses with `claimSchema()`, whose parsed claim owns its byte
       // arrays, so the caller cannot change the holder between `verify` and the
       // signature.
       const proposed = capped.claim.parse(input.claim);
-      await definition.verify({ policy, evidence, claim: proposed });
+      attestParses.set(policy, parsedPolicy);
+      try {
+        await definition.verify({ policy, evidence, claim: proposed });
+      } finally {
+        attestParses.delete(policy);
+      }
       const verified = parsedEvidenceView(evidence);
       const claim = parsedPolicy.deriveClaim({
         verified,

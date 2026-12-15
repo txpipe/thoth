@@ -611,7 +611,7 @@ export const zkFetchPolicySchema = policySchemaWithin(UNCAPPED);
 export const zkFetchSchemasWithin = (
   limits: ZkFetchLimits,
 ): Pick<ZkFetchDefinition, 'policy' | 'evidence' | 'claim'> => ({
-  policy: policySchemaWithin(limits),
+  policy: policySchemaFor(limits),
   evidence: evidenceSchemaWithin(limits),
   claim: claimSchemaWithin(limits),
 });
@@ -1426,8 +1426,25 @@ export interface ParsedZkFetchPolicy {
   ): Claim<V, W>;
 }
 
-/** The policy schema for each limits object an attestor passed, built once per limits. */
+/** The policy schema of each frozen limits object, built once per object. */
 const policySchemas = new WeakMap<ZkFetchLimits, ReturnType<typeof policySchemaWithin>>();
+
+/**
+ * The policy schema capped by `limits`. Only a frozen limits object is cached:
+ * a caller could change a mutable one, and the cached schema would keep the
+ * old caps.
+ */
+const policySchemaFor = (limits: ZkFetchLimits): ReturnType<typeof policySchemaWithin> => {
+  if (!Object.isFrozen(limits)) {
+    return policySchemaWithin(limits);
+  }
+  let schema = policySchemas.get(limits);
+  if (schema === undefined) {
+    schema = policySchemaWithin(limits);
+    policySchemas.set(limits, schema);
+  }
+  return schema;
+};
 
 /**
  * Parse a policy once, with {@link zkFetchPolicySchema} or, given `limits`,
@@ -1438,17 +1455,14 @@ const policySchemas = new WeakMap<ZkFetchLimits, ReturnType<typeof policySchemaW
  * later changes reaches them.
  *
  * @param limits The attestor's input limits. Omitted, no size is capped.
- * @throws if the policy fails the schema.
+ * @throws {ZodError} if the policy fails the schema.
+ * @throws {Error} if the native `re2` module does not load.
  */
 export const parseZkFetchPolicy = (
   policy: unknown,
   limits?: ZkFetchLimits,
 ): ParsedZkFetchPolicy => {
-  let schema = zkFetchPolicySchema;
-  if (limits !== undefined) {
-    schema = policySchemas.get(limits) ?? policySchemaWithin(limits);
-    policySchemas.set(limits, schema);
-  }
+  const schema = limits === undefined ? zkFetchPolicySchema : policySchemaFor(limits);
   const parsed = schema.parse(policy);
   const normalized = normalizeParsedPolicy(parsed);
   const policyHash = hashNormalizedPolicy(normalized);

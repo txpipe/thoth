@@ -12,7 +12,7 @@ import {
   zkFetchClaimContextDigestOf,
   zkFetchPolicyHashOf,
 } from '@txpipe/thoth-zk-tls';
-import { createZkFetchDefinition } from '@txpipe/thoth-zk-tls/attestor';
+import { createZkFetchDefinition, zkFetchAttestor } from '@txpipe/thoth-zk-tls/attestor';
 import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 import { testWitness } from './helpers/witness.js';
@@ -125,6 +125,15 @@ describe('parseZkFetchPolicy', () => {
     ]);
   });
 
+  it('applies limits the caller changed after an earlier parse', () => {
+    const limits = { ...ZK_FETCH_DEFAULT_LIMITS };
+    const policy = { ...POLICY, allowedHosts: ['api.example.com', 'example.org'] };
+    expect(parseZkFetchPolicy(policy, limits).policy.allowedHosts).toHaveLength(2);
+
+    limits.allowedHosts = 1;
+    expect(() => parseZkFetchPolicy(policy, limits)).toThrow(ZodError);
+  });
+
   it('refuses a policy whose regex RE2 does not compile', () => {
     const policy = {
       ...POLICY,
@@ -154,6 +163,19 @@ describe('the zkFetch definition called directly', () => {
     );
   });
 
+  it('refuses evidence from another witness before it reads the policy', async () => {
+    const evidence = await testWitness(`0x${'33'.repeat(32)}`).sign({
+      values: { balance: '42' },
+      timestampS: 1_786_000_005,
+      parameters: REQUEST,
+    });
+    const claim = deriveClaimFromEvidence({ ...derivation(await observe()), policy: POLICY });
+    const invalid = { ...POLICY, bodyPolicy: undefined } as unknown as ZkFetchPolicy;
+    await expect(definition.verify({ policy: invalid, evidence, claim })).rejects.toThrow(
+      /not this attestor's witness/,
+    );
+  });
+
   it('refuses evidence the policy does not allow', async () => {
     const evidence = await observe();
     const claim = deriveClaimFromEvidence({ ...derivation(evidence), policy: POLICY });
@@ -161,5 +183,26 @@ describe('the zkFetch definition called directly', () => {
     await expect(
       definition.verify({ policy: { ...POLICY, allowedHosts: ['example.org'] }, evidence, claim }),
     ).rejects.toThrow(/not in allowlist/);
+  });
+});
+
+describe('zkFetchAttestor', () => {
+  it('refuses a policy whose regex RE2 does not compile', async () => {
+    const attestor = zkFetchAttestor({
+      id: 'attestor-alice',
+      keyPair: { publicKey: 'attestor-alice', signer: { sign: () => 'signature' } },
+      witnessAddress: witness.address,
+    });
+    const evidence = await observe();
+    const claim = deriveClaimFromEvidence({ ...derivation(evidence), policy: POLICY });
+    const policy = {
+      ...POLICY,
+      responseMatches: [{ type: 'regex', value: '"balance":\\s*(?<balance>\\d+)(?=x)' }],
+    };
+    await expect(
+      attestor.attest({ policy, evidence, claim } as unknown as Parameters<
+        typeof attestor.attest
+      >[0]),
+    ).rejects.toThrow(/does not compile under RE2/);
   });
 });
