@@ -454,6 +454,9 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
           .string()
           .max(limits.hostLength)
           .superRefine((entry, context) => {
+            if (entry.length > limits.hostLength) {
+              return;
+            }
             const message = hostEntryIssue(entry, limits.hostLength);
             if (message !== undefined) {
               context.addIssue({ code: 'custom', message });

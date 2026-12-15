@@ -169,6 +169,16 @@ describe('allowedHosts entries', () => {
     expect(message).not.toContain('must be written as');
   });
 
+  it('skips host parsing when an entry already exceeds hostLength', () => {
+    const schema = zkFetchSchemasWithin(ZK_FETCH_DEFAULT_LIMITS).policy;
+    const oversized = `münchen.de/${'x'.repeat(ZK_FETCH_DEFAULT_LIMITS.hostLength)}`;
+    const result = schema.safeParse(policyFor([oversized]));
+    expect(result.success).toBe(false);
+    const issues = result.success ? [] : result.error.issues;
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.code).toBe('too_big');
+  });
+
   it.each([
     ['*.example.com'],
     ['%2A.example'],
