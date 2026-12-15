@@ -232,13 +232,13 @@ export function nullifierOf<V extends number, W extends number = 0>(
 
 const UINT248_MAX = (1n << 248n) - 1n;
 
-// A 32-byte value as the two fields the circuit holds it as: byte 31, then
-// bytes 0-30 little-endian. Must equal `limbs` in `attestation.compact`.
+// A 32-byte value as the two fields the circuit holds it as: bytes 0-30
+// little-endian, then byte 31. Must equal `limbs` in `attestation.compact`.
 function limbs(name: string, bytes: Uint8Array): [bigint, bigint] {
   assertBytes32(name, bytes);
   return [
-    BigInt(bytes[31] ?? 0),
     convertBytesToUint(UINT248_MAX, 31, bytes.slice(0, 31), 'Uint<248>', 'claimToMessage'),
+    BigInt(bytes[31] ?? 0),
   ];
 }
 

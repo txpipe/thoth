@@ -5,10 +5,10 @@
 //
 // Wire layout (buildMessage): attestors sign seven fields,
 //   [ version, V as Field, B as Field,
-//     nullifier[31], nullifier[0..31],
-//     holder[31], holder[0..31] ]
-// A 32-byte value is two fields: byte 31, then bytes 0-30 read little-endian
-// (byte 0 least significant, the runtime's `convertBytesToUint` convention).
+//     nullifier[0..31], nullifier[31],
+//     holder[0..31], holder[31] ]
+// A 32-byte value is two fields: bytes 0-30 read little-endian (byte 0 least
+// significant, the runtime's `convertBytesToUint` convention), then byte 31.
 // Byte ranges are half-open (holder[0..31] is bytes 0-30). Both fit a Field
 // without wraparound, so the pair is injective.
 // The nullifier is the SHA-256 (`persistentHash<Observation>`) of the
@@ -118,11 +118,11 @@ module attestation<#V, #B, #N, #M> {
     return jubjubPointX(hashToCurve<Vector<2, Bytes<32>>>([pad(32, "thoth:holder:v1"), secret]));
   }
 
-  /// A 32-byte value as two message fields: byte 31, then bytes 0-30 read
-  /// little-endian. A circuit already holds 32 bytes this way, so the split
+  /// A 32-byte value as two message fields: bytes 0-30 read little-endian,
+  /// then byte 31. A circuit already holds 32 bytes this way, so the split
   /// needs no byte-by-byte decomposition, unlike a cut at byte 16.
   circuit limbs(b: Bytes<32>): Vector<2, Field> {
-    return [slice<1>(b, 31) as Field, degradeToTransient(b)];
+    return [degradeToTransient(b), slice<1>(b, 31) as Field];
   }
 
   circuit messageOf(version: Uint<8>, nullifier: Bytes<32>, holder: Bytes<32>): Vector<7, Field> {
