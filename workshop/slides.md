@@ -61,8 +61,8 @@ A Midnight contract can use data external to the blockchain if it comes locally 
 ---
 
 <!-- _class: sparse -->
-
-## Self-attestation
+<span class="kicker">THE PROBLEM</span>
+# <span class="accent">Self-attestation</span>
 
 <div class="flow" style="margin-top:40px;">
   <div class="box panel pink">
@@ -112,7 +112,7 @@ A witness proves that the user knows a value. It does not prove where the value 
 </div>
 
 <!--
-For a public fact we could rely on an oracle. That gives us a signature, but it also gives us a single point of failure. The oracle sees the request, and whoever runs it decides what is true.
+For a public fact we could solve this by using an oracle. That gives us a signature, one confirmation, but it also gives us a single point of failure. The oracle sees the request, and whoever runs it decides what is true.
 -->
 
 ---
@@ -137,7 +137,7 @@ For a public fact we could rely on an oracle. That gives us a signature, but it 
 </div>
 
 <!--
-What we want is for contracts to tell that a fact is real and comes from a legitimate source, with multiple independent entities vouching for it, without the fact ever going on-chain.
+What we want is for contracts to be able to tell that a fact is real and comes from a legitimate source, with multiple independent entities vouching for it, without the fact ever going on-chain.
 -->
 
 ---
@@ -155,7 +155,7 @@ A contract accepts a fact only when <span class="accent">N of M trusted attestor
 <!--
 This is where Thoth comes in.
 
-Thoth is an attestation layer for Midnight. A contract accepts a fact only when it has been signed by at least N of M trusted attestors. The fact arrives as private data through a witness, and the contract verifies the signatures in-circuit.
+Thoth is an attestation layer for Midnight. A contract accepts a fact only when it has been signed by at least N of M trusted attestors. The fact arrives as private data through a witness, and the contract verifies both the fact and the signatures in-circuit.
 -->
 
 ---
@@ -176,7 +176,7 @@ Thoth is an attestation layer for Midnight. A contract accepts a fact only when 
   <div class="col panel">
     <h3>On-chain · Compact</h3>
     <ul class="small">
-      <li><strong>Attestation:</strong>  claim + sets threshold</li>
+      <li><strong>Attestation:</strong> claim + sets threshold</li>
       <li><strong>Registry:</strong> keys + checks signatures</li>
     </ul>
   </div>
@@ -225,7 +225,7 @@ Then the claim says: this account was an active member of this organization, at 
   </div>
   <div class="panel">
     <h3>What was observed, and when?</h3>
-    <p class="mono small">window · values · present</p>
+    <p class="mono small">values · present · window</p>
   </div>
   <div class="panel">
     <h3>What is it about?</h3>
@@ -237,20 +237,21 @@ Then the claim says: this account was an active member of this organization, at 
   </div>
 </div>
 
-<p class="bigline" style="margin-top:28px;">All four are fields of one <span class="accent">signed message</span> . If the contract checks it, an attestor signed it.</p>
+<p class="bigline" style="margin-top:28px;">All four are fields of one <span class="accent">signed message</span>.</p>
 
 <!--
 Claims answer four questions, and each answer is a field the contract checks.
 
-The app id says which app the claim is for, and the policy hash commits to the exact rules it was observed under — the contract only accepts policy hashes it sealed at deploy.
+The app id says which app the claim is for, and the policy hash commits to the exact rules it was observed under. The contract only accepts policy hashes it sealed at deploy.
 
-The window, the values and the present flags say what was observed, and when. The window pins the time interval, the values carry the observed facts slot by slot, and present marks which slots were actually measured — a measured zero still counts, an absent slot does not.
+The values and the present flags say what was observed, and the window says when. The values carry the observed facts slot by slot, and present marks which slots were actually measured. A measured zero still counts, an absent slot does not. (to differentiate between a measured 0 and an absent value)
+The window pins the time interval.
 
-The subject hash says who or what the claim is about, without revealing it.
+The subject hash says who or what the claim is about, without revealing it. It represents the event's identity.
 
-The holder and the salt say who can use the claim: the holder binds it to one user, and the salt is the value that feeds the nullifier, so the same observation cannot be accepted twice.
+The holder and the salt say who can use the claim: the holder binds it to one user, and the salt is one deterministic output of the nullifier, so the same observation yields the same nullifier.
 
-All of those answers are fields of one signed message — a signature over a vector of Fields. If the contract checks it, an attestor signed it; there is no unsigned side channel. And attestors certify facts, not decisions: the claim says the account was a member, and the voting contract decides whether that vote counts.
+All of those answers are fields of one signed message, which is a signature over a vector of Fields.
 -->
 
 ---
@@ -262,11 +263,11 @@ All of those answers are fields of one signed message — a signature over a vec
 <div class="cols" style="margin-top:40px;">
   <div class="col panel">
     <h3>Commitment</h3>
-    <p class="small">opens the claim later</p>
+    <p class="small">Opens the claim later</p>
   </div>
   <div class="col panel">
     <h3>Nullifier</h3>
-    <p class="small">no double acceptance</p>
+    <p class="small">No double acceptance</p>
   </div>
 </div>
 
@@ -275,7 +276,7 @@ All of those answers are fields of one signed message — a signature over a vec
 <p class="muted">Your app's circuits run the predicates.</p>
 
 <!--
-The values themselves never go on-chain. The contract stores a commitment and a nullifier. The commitment lets the app open the claim later. The nullifier stops the same observation from being accepted twice.
+The values themselves never go on-chain. The contract stores a commitment of the claim and the previously mentioned nullifier. The commitment lets the app open the claim to use it later. The nullifier stops the same observation from being accepted twice.
 
 Then the app's own circuits run their predicates over the values.
 -->
@@ -288,39 +289,39 @@ Then the app's own circuits run their predicates over the values.
   <div class="col panel">
     <h3>Client</h3>
     <ul class="small">
-      <li>gathers evidence,
-      collects attestations,
+      <li>Gathers evidence,
+      collects attestations and
       submits them into the contract</li>
-      <li>assigns <span class="mono">registry slots</span></li>
-      <li>fixes holder + window</li>
+      <li>Assigns <span class="mono">registry slots</span></li>
+      <li>Fixes holder + window</li>
     </ul>
   </div>
   <div class="col panel">
     <h3>Attestor</h3>
     <ul class="small">
-      <li>verifies evidence under a policy</li>
-      <li>signs the claim it derives</li>
-      <li>never learns the use</li>
+      <li>Verifies evidence under a policy</li>
+      <li>Signs the claim it derives</li>
+      <li>Never learns the use</li>
     </ul>
   </div>
   <div class="col panel">
     <h3>Contract</h3>
     <ul class="small">
-      <li>pins keys + threshold <strong>at deploy</strong></li>
-      <li>verifies claims and signatures in-circuit</li>
-      <li>vaults accepted claims</li>
+      <li>Pins keys + threshold <strong>at deploy</strong></li>
+      <li>Verifies claims and signatures in-circuit</li>
+      <li>Vaults accepted claims</li>
     </ul>
   </div>
 </div>
 
-<p class="muted small" style="margin-top:32px;">Attestors certify facts, not decisions. The app's circuits decide what the fact means.</p>
+<p class="muted small" style="margin-top:32px;">Attestors certify facts, not decisions. The app's circuits decide what a fact means.</p>
 
 <!--
 The client is the dApp. It obtains evidence, requests attestations, collects signatures, and submits the claim to the contract. It assigns each attestor its registry slot, the position of its key in the contract's registry, and fixes the holder and window before collecting.
 
 The attestor is an independent operator. It verifies evidence under a policy and signs the claim it derives. It never learns how the claim is used, and one attestor can serve many apps.
 
-The contract pins the attestors' keys and the threshold at deploy. It keeps the registry, verifies the claim and its signatures in-circuit, validates the app id, policy hash, window, holder secret and replay, and stores accepted claims behind a commitment.
+The contract pins the attestors' keys and the threshold at deploy. It keeps the attestor registry, verifies the claim and its signatures in-circuit, validates the app id, policy hash, window, holder secret and replay, and stores accepted claims behind a commitment.
 
 The contract does not run the predicate. It exposes the vaulted claim to the app's own circuits, and the app decides what the fact means.
 
@@ -339,11 +340,11 @@ The threshold is sealed in the contract at deploy. The client mirrors it for col
   <div class="col grow panel">
     <h3>The policy pins</h3>
     <ul class="small">
-      <li>which <strong>source</strong> to observe</li>
-      <li>what counts as <strong>valid evidence</strong></li>
-      <li>how observations become <strong>values</strong></li>
-      <li>which <span class="mono">slot</span> each value fills</li>
-      <li>what gets <strong>disclosed</strong></li>
+      <li>Which <strong>source</strong> to observe</li>
+      <li>What counts as <strong>valid evidence</strong></li>
+      <li>What gets <strong>disclosed</strong></li>
+      <li>How observations become <strong>values</strong></li>
+      <li>Which <strong>slot</strong> each value fills</li>
     </ul>
   </div>
   <div class="col panel">
@@ -358,14 +359,14 @@ The threshold is sealed in the contract at deploy. The client mirrors it for col
 </div>
 
 - A new kind seals its hash, no contract change needed.
-- Either all attestors enforce the <strong>same policy</strong> or the threshold is never reached.
+- Either all attestors enforce the <strong>same policy</strong> for a claim or the threshold is never reached.
 
 <!--
-A policy is the rulebook one attestation must satisfy. It says which source to observe, what counts as valid evidence, how observations become values, which slot each value fills, and what gets disclosed. The exact rules depend on the kind — zkFetch pins the host and the body parsing, for example.
+A policy is the rulebook one attestation must satisfy. It says which source to observe, what counts as valid evidence, what gets disclosed, how observations become values and which slot each value fills. The exact rules depend on the kind. For example, zkFetch pins the host and the body parsing, and Cardano pins an address.
 
 The claim carries no kind. The policy hash stands in for it. Its hash commits to the kind tag, the versioned name of the kind, the policy and the wire version. The contract seals a set of accepted policy hashes.
 
-A requester cannot swap in a laxer policy. And a new kind needs no contract change: you seal its hash.
+A requester cannot swap in a laxer policy. And a new kind needs no contract change: you seal its policy hash into the contract as is.
 
 Every attestor in a trusted set must enforce the same policy for a given claim. If they do not, their messages differ and never reach the threshold.
 -->
@@ -377,100 +378,64 @@ Every attestor in a trusted set must enforce the same policy for a given claim. 
 <div class="cols" style="margin-top:14px;">
   <div class="col panel">
     <h3>Kind = the rules</h3>
-    <p class="small">valid evidence · how it becomes a claim<br><em>keyless, shareable</em></p>
+    <p class="small">What is valid evidence? <br>How does it become a claim?<br><strong>Keyless and shareable</strong></p>
   </div>
   <div class="col panel">
     <h3>Attestor = the rules + a key</h3>
-    <p class="small">descriptor <strong>drops the key</strong><br>one key pair → signer</p>
+    <p class="small">One key pair → signer</p>
+    <p class="small">Derives the <strong>claim to sign</strong></p>
   </div>
 </div>
 
-<p class="small" style="margin-top:18px;"><strong>What it checks, in order</strong></p>
+<p class="small" style="margin-top:18px;"><strong>What it checks:</strong></p>
 
 <ul class="checklist small" style="margin-top:8px;">
-  <li>evidence signer / proof root</li>
-  <li>policy match · window</li>
-  <li>subject · salt · values · present</li>
+  <li>Evidence signer / proof root</li>
+  <li>Policy match · window</li>
+  <li>Subject · salt · values · present</li>
 </ul>
 
-<p class="muted small" style="margin-top:10px;"><span class="mono">present</span> = this slot was measured — the value can still be zero.</p>
-
-<p class="small" style="margin-top:14px;">Signs the claim <strong>it derived</strong>, not the one the client proposed.</p>
-
 <!--
-A kind is the rulebook: schemas for its policy, evidence and claim; a verify step; and a message encoding. It is keyless and shareable.
+An attestor is an independent operator capable of verifying evidence and signing a claim.
 
-An attestor is one instance of a law plus a signing key. The descriptor you hand to dApps drops the key, so it cannot sign. The instance builder takes the public key and the signer from one key pair, so an instance cannot sign under a key that is not its own.
+A kind is the rulebook for it: schemas for its accepted policy, evidence and claim; a verify step; and a message encoding. It is keyless and shareable.
+
+An attestor is one instance of a law plus a signing key. The descriptor that dApps use drops the key, so it cannot sign. The instance builder takes the public key and the signer from one key pair, so an instance cannot sign under a key that is not its own.
 
 The attestor checks, in order: who signed the evidence, or which proof root it comes from; the evidence itself; whether it matches the policy; whether the observation is inside the window; whether the subject and salt match what the evidence fixes; and whether the values and present flags say exactly what was shown.
 
 Then the attestor signs the claim it derived, not the claim the client proposed. The proposal supplies the app id, the holder, the window where the evidence binds it, and the slot counts.
 
-In zkFetch, the salt, the value that feeds the nullifier, is the claim context digest the witnesses signed. Evidence signed for one holder cannot become a claim for another. That binding stops a stolen proof from being replayed under a new holder.
+Evidence signed for one holder cannot become a claim for another. That binding stops a stolen proof from being replayed under a new holder.
 -->
 
 ---
 
 <!-- _class: sparse -->
 
-## Kinds: zkFetch
+## The client
 
-<div class="flow" style="margin-top:36px;">
-  <div class="box panel">
-    <div class="t">Prover</div>
-    <div class="d">holds the credentials, drives the fetch</div>
-  </div>
-  <div class="arrow">→</div>
-  <div class="box panel cyan">
-    <div class="t">Witness</div>
-    <div class="d">fetches and signs what it saw</div>
-  </div>
-  <div class="arrow">→</div>
-  <div class="box panel">
-    <div class="t">Attestor</div>
-    <div class="d">verifies the evidence, signs the claim</div>
-  </div>
-</div>
+<p class="small" style="margin-top:8px;">The dApp's half: it decides who to trust, what types of facts it needs and how they are used in-contract.</p>
 
-- Credentials go into <strong>secret headers</strong>: they are redacted.
-- The <strong>body rule</strong> says which parts of the response become values.
-- Rules are expressed with regexes for <span class="mono">RE2</span>.
-- All witnesses must sign the <strong>same observation</strong>, otherwise <em>fail closed</em>.
-
-<!--
-zkFetch proves an HTTPS response. The witness is the party that runs the fetch and signs what it saw. The prover is the client-side component that talks to the witness. Each attestor trusts exactly one witness, by address, and the client runs one prover per attestor.
-
-Credentials are secret headers. The token is redacted in the TLS transcript; the witness never sees it. The user authenticates to the API, and the token does not go to the attestor, the witness, or the chain.
-
-The policy pins the host, the disclosure rules, the slot parse rules, and the body rule. Regexes are written for RE2; the prover refuses to run without it, and every witness must run it too.
-
-Before asking any attestor, the client requires every witness to sign the same observation. Then it counts only signatures over one exact message, so disagreeing witnesses fail closed instead of picking one.
--->
-
----
-
-<!-- _class: sparse -->
-
-## Collecting signatures
-
-<ul class="checklist" style="margin-top:24px;">
-  <li><strong>Build the trusted set</strong> — registry size + pinned descriptors; rejects duplicates</li>
-  <li><strong>Vet every attestation</strong> — key, claim, encoding, signature — before collecting</li>
-  <li><strong>Place each signature at its registry slot</strong> — never reply order</li>
-  <li><strong>Fill empty slots with dummies</strong> — never counts toward N</li>
-  <li><strong>Submit</strong></li>
+<ul class="checklist" style="margin-top:20px;">
+  <li>Builds the set of its <strong>trusted attestors</strong></li>
+  <li>Write each claim's <strong>policy</strong></li>
+  <li>Vet every <strong>attestation</strong> before collecting</li>
+  <li>Place <strong>each attestor's signature at its registry slot</strong></li>
+  <li><strong>Submit</strong> to the contract through the witness</li>
 </ul>
 
-<p class="muted small" style="margin-top:16px;">The threshold: you set it — the contract enforces it.</p>
-
 <!--
-On the client, the trusted set is built from your registry size and the descriptors you pin. It rejects duplicate ids, duplicate keys, duplicate slots, and slots outside the registry.
+The client is the dApp side. It's responsabilities at initialization are deciding who it trusts, writing the policies that will shape each claim and configuring the contract.
 
-The client checks every returned attestation before collecting it: the pinned key, the expected claim, the message encoding and the signature. A broken transport cannot make you submit a forged signature.
+The trusted set is built from your registry size and the descriptors you pin. It rejects duplicate ids, duplicate keys, duplicate slots, and slots outside the registry.
+
+Once the dApp is up and running, when it needs a fact it requests an attestation. The client
+checks every returned attestation before collecting it: the pinned key, the expected claim, the message encoding and the signature. A broken transport cannot make you submit a forged signature.
 
 The threshold and the registry are enforced by the contract. The client cannot read the contract's N, so you set the threshold in your collection options and keep it aligned.
 
-Then place each signature at its registry slot. Never by reply order. The slot is assigned by your app, not by the attestor; one attestor can serve many apps at different slots.
+Then place each signature at its registry slot, as it is assigned by your app.
 
 The code maps each collected attestation to its registry slot, and fills an unqueried slot with a dummy signature. An empty slot never counts toward N.
 -->
@@ -483,7 +448,7 @@ The code maps each collected attestation to its registry slot, and fills an unqu
 
 <div class="cols" style="margin-top:36px; min-height:360px;">
   <div class="col panel">
-    <h3>Attestation module: 5 generic arguments</h3>
+    <h3>Attestation module<br> 5 generic arguments</h3>
     <ul class="small mono">
       <li>message length</li>
       <li>value slots</li>
@@ -506,9 +471,11 @@ The code maps each collected attestation to its registry slot, and fills an unqu
 <p class="muted small" style="margin-top:26px;">byte halves = 2 × byte values <span class="mono">(32-byte value = two 16-byte halves)</span></p>
 
 <!--
-On your contract, embed two modules. The attestation module verifies the message and the threshold. The registry module holds the keys.
+A dApp can use Thoth by embedding the modules into their own top-level module, and configuring them.
 
 The attestation module takes five arguments: the signed-message length, the number of numeric value slots, the number of byte halves, the threshold N, and the signature count M. The byte halves are twice the number of byte values, because each 32-byte value is two 16-byte halves. The slide has the exact formula.
+
+The attestation module verifies the claim. The registry module holds the keys and verifies that the threshold is met.
 
 In the constructor, seal the app id, the freshness window, the max window, the accepted policy hashes, and the registry keys. The registry rejects duplicate keys and a second initialization.
 -->
@@ -517,33 +484,78 @@ In the constructor, seal the app id, the freshness window, the max window, the a
 
 <!-- _class: sparse -->
 
-## Source binding is <span class="accent">your</span> predicate
+## Kinds: zkFetch
 
-<div class="flow" style="margin-top:48px;">
+<div class="flow" style="margin-top:36px;">
+  <div class="box panel">
+    <div class="t">Prover</div>
+    <div class="d">Holds the credentials, drives the fetch</div>
+  </div>
+  <div class="arrow">→</div>
   <div class="box panel cyan">
-    <div class="t">Attestors</div>
-    <div class="d">sign the subject hash</div>
+    <div class="t">Witness</div>
+    <div class="d">Fetches and signs what it saw</div>
   </div>
   <div class="arrow">→</div>
   <div class="box panel">
-    <div class="t">Your circuit</div>
-    <div class="d">recomputes it from the private subject</div>
-  </div>
-  <div class="arrow">→</div>
-  <div class="box panel">
-    <div class="t">Match</div>
-    <div class="d">the claim is bound to the source</div>
+    <div class="t">Attestor</div>
+    <div class="d">Verifies the evidence, signs the claim</div>
   </div>
 </div>
 
-<p class="muted small" style="margin-top:24px;">The module never sees your source — it only checks what you pin.</p>
+- Credentials go into <strong>secret headers</strong>: they are redacted.
+- The <strong>body rule</strong> says which parts of the response become values.
+- Disclosure rules are expressed with regexes for <span class="mono">RE2</span>.
+- All witnesses must sign the <strong>same observation</strong>, otherwise <em>fail closed</em>.
 
 <!--
-Here is the part people miss: the module does not check the source. The subject hash is signed, but the contract does not compare it. Source binding is the app's job.
+zkFetch proves an HTTPS response. The witness is the party that runs the fetch and signs what it saw. The prover is the client-side component that talks to the witness. Each attestor trusts exactly one witness, by address, and the client runs one prover per attestor.
 
-Your predicate takes the subject as private input, recomputes the hash in-circuit, and pins only the fields you need.
+Credentials are secret headers. The token is redacted in the TLS transcript; the witness never sees it. The user authenticates to the API, and the token does not go to the attestor, the witness, or the chain.
 
-Set up is next.
+The policy pins the host, the disclosure rules, the slot parse rules, and the body rule. Regexes are written for RE2; the prover refuses to run without it, and every witness must run it too.
+
+Before asking any attestor, the client requires every witness to sign the same observation. Then it counts only signatures over one exact message, so disagreeing witnesses fail closed instead of picking one.
+
+In zkFetch, the salt, the value that feeds the nullifier, is a hash of the claim context the witnesses signed (it includes the subjectHash, the policyHash, the holder, and others)
+-->
+
+---
+
+<!-- _class: sparse -->
+
+## Kinds: cardano@1
+
+<div class="flow" style="margin-top:36px;">
+  <div class="box panel">
+    <div class="t">Cardano chain</div>
+    <div class="d">one watched address</div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="box panel cyan">
+    <div class="t">Attestor</div>
+    <div class="d">reads the chain, signs the claim</div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="box panel">
+    <div class="t">Claim</div>
+    <div class="d">what the output says</div>
+  </div>
+</div>
+
+- Attests <strong>one lovelace output</strong> at a watched Cardano address.
+- The policy pins: <strong>network, confirmation depth and address</strong>.
+- The <strong>slot map</strong>: lovelace amount, block time, block number and output index.
+- Evidence is a <strong>locator</strong>; the attestor re-reads it from its own source.
+
+<p class="muted small" style="margin-top:20px;">For Midnight apps that act on Cardano deposits.</p>
+
+<!--
+cardano@1 is a chain-event kind: it attests one lovelace output at a watched Cardano address.
+
+The client sends only a locator, an output reference (a transaction hash plus an output index) and the attestor re-reads that output and its block from its own Cardano source, a UTxO-RPC endpoint such as Dolos in the shipped reader. Every field that describes the event is derived by the attestor from that read, so what the client sends can choose what to attest but never what the claim says.
+
+The policy pins the network, the confirmation depth and the address. Confirmation depth is how the kind avoids attesting an output that can still be rolled back. The slot map says which fact fills which slot: the lovelace amount, block time, block number and output index, transaction hash, block hash and address hash.
 -->
 
 ---
@@ -563,8 +575,6 @@ Set up is next.
   </div>
 </div>
 
-<p class="small" style="margin-top:30px;">Guides: <strong>contracts README</strong> · <strong>zkFetch dApp</strong> · <strong>attestor</strong> · <strong>kind author</strong> — github.com/txpipe/thoth</p>
-
 <span class="status">In development - unaudited - don't use it to protect real value</span>
 
 <!--
@@ -572,7 +582,7 @@ To run this today: install the package, pin Compact 0.36.1 and compact-runtime 0
 
 The guides are in the repo: the contracts README, the zkFetch dApp guide, the attestor guide, and the kind author guide.
 
-Remember the status: in development, unaudited. Don't protect real value.
+Remember that Thoth is still in development and unaudited. Don't protect real value.
 -->
 
 ---
@@ -683,11 +693,11 @@ What did not go on-chain: the token, the login, the membership response.
 
 <!-- _class: sparse -->
 
-## Thank you
+## Thank you!
 
-<p class="bigline">I'll take questions.</p>
+<p class="bigline">Any questions?</p>
 
-<p class="muted" style="margin-top:40px;">Docs site · design doc · kind author guide · ADRs — all in the repo.</p>
+<p class="muted" style="margin-top:40px;">For docs, guides and more, check <strong>github.com/txpipe/thoth</strong></p>
 
 <!--
 Thank you. I'll take questions. The docs site, the design doc, the kind author guide and the ADRs are all in the repo.
@@ -706,7 +716,7 @@ Thank you. I'll take questions. The docs site, the design doc, the kind author g
 **Why is the nullifier public?** — It leaks only what the kind's salt allows. The contracts README lists exactly what the ledger makes public.
 
 <!--
-Backup answers, first half. Why not just use a single oracle? A single signature is fine when one authority is genuinely enough. Thoth targets the case where it is not: several independent operators vouch for the same claim, and the contract enforces the threshold. If one signature is enough, the registry and threshold are redundant; a plain signature checked in a witness function does the job.
+Why not just use a single oracle? A single signature is fine when one authority is genuinely enough. Thoth targets the case where it is not: several independent operators vouch for the same claim, and the contract enforces the threshold. If one signature is enough, the registry and threshold are redundant; a plain signature checked in a witness function does the job.
 
 What stops N attestors from colluding? Nothing on-chain. Colluding attestors are out of scope. The app pins operators it believes are honest and independent; the design makes that assumption explicit. The same assumption underlies any threshold.
 
@@ -728,7 +738,7 @@ Why is the nullifier public? Doesn't it leak the fact? It leaks what the kind's 
 **Audited?** — No. In development, unaudited. Don't protect real value.
 
 <!--
-Backup answers, second half. Can I rotate an attestor without redeploying? No. The registry keys are sealed at deploy. Rotating an attestor means deploying a new contract. That is a deliberate trade: no admin key can rewrite the trust set.
+Can I rotate an attestor without redeploying? No. The registry keys are sealed at deploy. Rotating an attestor means deploying a new contract. That is a deliberate trade: no admin key can rewrite the trust set.
 
 Can I use a different chain or a different source? Yes. A kind is a law: evidence schema, policy schema, derivation, verification and message. A new kind needs no contract change. You seal its policy hash. The kind author guide walks through it, and cardano@1 is the worked example for a chain-event kind.
 
@@ -741,25 +751,12 @@ Is this audited? No. It is in development and unaudited, with known security iss
 
 <!-- _class: backup -->
 
-<span class="kicker">Q&A backup · 3/3 — circuit details</span>
+<span class="kicker">Q&A backup · 3/3</span>
 
-<div class="cols" style="margin-top:40px;">
-  <div class="col panel">
-    <h3>Window check</h3>
-    <p class="small">not inverted · within max · block time inside window + freshness</p>
-  </div>
-  <div class="col panel">
-    <h3>Absent-slot rule</h3>
-    <p class="small">measured zero ⇒ <span class="mono">present = true</span><br>absent slot ⇒ zero</p>
-  </div>
-</div>
-
-<p class="muted small" style="margin-top:24px;">Ledger stores pseudonym + window — not the values.</p>
+**Does the contract check where a fact came from?** — No. The subject hash is signed, but the module never compares it: binding the source is your predicate's job. Take the subject as private input, recompute the hash in-circuit, and pin only the fields you need.
 
 <!--
-The verification circuit checks the version, the app id, the policy hash, N signatures by slot, absent slots zero, the window, the holder secret and replay. Then it vaults the claim under a commitment. The ledger also stores the vault pseudonym and the window — it does not store the values.
+The module does not check the source. The subject hash is signed, but the contract does not compare it. Source binding is the app's job.
 
-The window check is stricter than it looks. The claim's window must not be inverted, must not exceed the max window, and the block time must be at or after the window start and before the window end plus the freshness window.
-
-The absent-slot rule is where honest mistakes happen. A measured zero is valid, but its present flag must be true. An absent slot must carry zero. The contract rejects anything else.
+Your predicate takes the subject as private input, recomputes the hash in-circuit, and pins only the fields you need.
 -->
