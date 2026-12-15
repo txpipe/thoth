@@ -312,7 +312,10 @@ In your `attest`:
   input limits. The attestor serves untrusted callers, so cap every array and
   string before any element is parsed, or a request with millions of slots
   costs you a hash over millions of fields. zkFetch takes the operator's
-  `limits` and parses with `zkFetchSchemasWithin(limits)`;
+  `limits` and parses with `zkFetchSchemasWithin(limits)`. Parse each input
+  once and hand the parse to every check: a zkFetch policy parse compiles
+  every regex in it, so zkFetch parses the policy with
+  `parseZkFetchPolicy(policy, limits)` and its checks read that parse;
 - run `definition.verify`;
 - derive the claim yourself from the verified evidence and sign that, not the
   proposal. Take `appId`, `holder` and the requested numeric and byte counts
