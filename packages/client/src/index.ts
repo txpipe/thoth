@@ -53,6 +53,10 @@ export interface TrustedSet<
   readonly [checked]: true;
 }
 
+/** The largest registry the contract's `Uint<16>` slots can address (`[0, 65535]`). */
+const MAX_REGISTRY_SIZE = 65_536;
+const MAX_SLOT = MAX_REGISTRY_SIZE - 1;
+
 /**
  * Build a checked {@link TrustedSet} from app-assigned slots.
  *
@@ -60,9 +64,10 @@ export interface TrustedSet<
  * distinct ids, keys and slots: a key pinned twice would let one attestor fill
  * two slots of the threshold.
  *
- * @throws {@link InvalidTrustedSetError} if `registrySize` is not a positive
- *   integer, the set is empty, two members share an id, a key or a slot, or a
- *   slot is outside `[0, registrySize)`; `reason` names the check.
+ * @throws {@link InvalidTrustedSetError} if `registrySize` is not an integer
+ *   in `[1, 65536]` (the range of the contract's `Uint<16>` slots), the set is
+ *   empty, two members share an id, a key or a slot, or a slot is outside
+ *   `[0, registrySize)`; `reason` names the check.
  * @example
  * ```ts
  * const trusted = buildTrustedSet({
@@ -84,7 +89,7 @@ export function buildTrustedSet<
   readonly attestors: readonly TrustedAttestor<D, PK>[];
 }): TrustedSet<D, PK> {
   const { registrySize, attestors } = options;
-  if (!Number.isSafeInteger(registrySize) || registrySize < 1) {
+  if (!Number.isSafeInteger(registrySize) || registrySize < 1 || registrySize > MAX_REGISTRY_SIZE) {
     throw new InvalidTrustedSetError('', 'registry-size');
   }
   if (attestors.length === 0) {
@@ -198,9 +203,6 @@ export interface SlotSignature<S> {
   /** The signature collected from that slot. */
   readonly signature: S;
 }
-
-/** The highest slot the contract's `Uint<16>` registry slot can hold. */
-const MAX_SLOT = 65_535;
 
 /**
  * Name each collected signature by its registry slot, in slot order: the
