@@ -32,6 +32,7 @@ import {
   buildClaimProposal,
   EvidenceTooDeepError,
   proveOptionsShape,
+  proverOf,
   proveWith,
   SecretHeaderError,
   windowInOrder,
@@ -306,10 +307,8 @@ export const zkFetchClient = {
       throw new Error(`appId must be ${APP_ID_BYTES} bytes, got ${appId.length}`);
     }
     const trustedIds = new Set(attestorIdsOf(trusted));
-    // An own-property test, so an id such as `constructor` cannot pass on the
-    // function `Object.prototype` supplies.
     for (const id of trustedIds) {
-      if (!Object.hasOwn(provers, id)) {
+      if (proverOf(provers, id) === undefined) {
         throw new Error(`no prover configured for attestor ${id}`);
       }
     }
@@ -337,10 +336,9 @@ export const zkFetchClient = {
             return [attestor.id, evidence] as const;
           }),
         );
-        const evidences: Record<string, ZkFetchEvidence> = {};
-        for (const [id, evidence] of entries) {
-          evidences[id] = evidence;
-        }
+        // Defines own entries, so an attestor named `__proto__` cannot set the
+        // map's prototype.
+        const evidences: Record<string, ZkFetchEvidence> = Object.fromEntries(entries);
         const proposals = await Promise.all(
           entries.map(async ([id, evidence]) => {
             const claim = await buildClaimProposal({
@@ -419,7 +417,7 @@ const collectAttestations = async <V extends number, PK, S>(options: {
   const collected: ZkFetchCollectedAttestation<V, PK, S>[] = [];
   for (const id of targetIds) {
     const member = memberOf(trusted, id);
-    const evidence = evidences[id];
+    const evidence = Object.hasOwn(evidences, id) ? evidences[id] : undefined;
     if (evidence === undefined) {
       throw new Error(`no evidence for attestor ${id}`);
     }

@@ -32,6 +32,7 @@ import type {
   ZkFetchClientConfig,
   ZkFetchCollectedAttestation,
   ZkFetchProveOptions,
+  ZkFetchProver,
   ZkFetchRequest,
 } from './index.js';
 
@@ -236,6 +237,17 @@ export const bindRequestToClaimContext = (
 };
 
 /**
+ * The prover configured for an attestor id, or `undefined` if there is none.
+ *
+ * Only an own, defined entry counts: an id such as `constructor` would
+ * otherwise read the function `Object.prototype` supplies.
+ */
+export const proverOf = (
+  provers: Readonly<Record<string, ZkFetchProver>>,
+  id: string,
+): ZkFetchProver | undefined => (Object.hasOwn(provers, id) ? provers[id] : undefined);
+
+/**
  * Prove `request` with the attestor's own witness and check the evidence.
  *
  * The prover gets its own copy, so it cannot change the request that other
@@ -257,9 +269,7 @@ export const proveWith = async <PK>(
   attestor: AttestorDescriptor<ZkFetchDefinition, PK>,
   request: ZkFetchRequest,
 ): Promise<ZkFetchEvidence> => {
-  // Only an own entry counts: an id such as `constructor` would otherwise read
-  // the function `Object.prototype` supplies.
-  const prover = Object.hasOwn(provers, attestor.id) ? provers[attestor.id] : undefined;
+  const prover = proverOf(provers, attestor.id);
   if (prover === undefined) {
     throw new Error(`no prover configured for attestor ${attestor.id}`);
   }
