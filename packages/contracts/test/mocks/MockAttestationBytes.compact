@@ -37,9 +37,11 @@ export pure circuit keysDistinct(ks: Vector<3, JubjubPoint>): Boolean {
   return R_keysDistinct(ks);
 }
 
-// App-predicate demo: compare byte value 0 to a caller-supplied Bytes<32>.
+// App-predicate demo: require byte slot 0 to be present and compare it to a
+// caller-supplied Bytes<32>.
 export circuit openAndReadBytes(nullifier: Bytes<32>, expected: Bytes<32>): [] {
   const c = B_openClaim(nullifier);
+  assert(c.bytePresent[0], "byteValue[0] not present");
   assert(c.byteValues[0] == expected, "byteValue[0] mismatch");
 }
 

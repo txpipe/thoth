@@ -107,7 +107,7 @@ has the same layout as tables. Attestors sign those seven fields.
 ### Proving cost
 
 What each circuit of the two test mocks costs to prove, measured with
-`npm run bench` on an AMD Ryzen 7 5700G (8 cores, 16 threads, 31 GiB) and the
+`npm run bench` on an AMD Ryzen 9 7940HS (8 cores, 16 threads, 31 GiB) and the
 proof server `midnightntwrk/proof-server:9.0.0`, three warm proofs per
 circuit. Both mocks are 2-of-3 with `V = 3`: `mock_attestation` has no byte
 slot (`W = 0`) and `mock_attestation_bytes` has one (`W = 1`). The proof

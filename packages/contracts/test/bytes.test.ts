@@ -198,6 +198,27 @@ describe('byte-value predicates', () => {
       ),
     ).rejects.toThrow('byteValue[0] mismatch');
   });
+
+  it('rejects an absent byte slot even when expected is all zero, and accepts a present all-zero slot', async () => {
+    const absent = signed(makeByteClaim({ bytePresent: [false], byteValue: ZERO32 }));
+    await submit(absent);
+    await expect(
+      sim.call(
+        'openAndReadBytes',
+        { ...absent, holderSecret: holder },
+        nullifierOfByteClaim(absent.claim),
+        ZERO32,
+      ),
+    ).rejects.toThrow('byteValue[0] not present');
+
+    const presentZero = await vault(ZERO32);
+    await sim.call(
+      'openAndReadBytes',
+      { ...presentZero, holderSecret: holder },
+      nullifierOfByteClaim(presentZero.claim),
+      ZERO32,
+    );
+  });
 });
 
 describe('signature and identity coverage', () => {

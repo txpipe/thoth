@@ -369,12 +369,16 @@ them; send no dummy for a slot that did not sign.
 
 ```ts
 import { slotSignaturesOf } from '@txpipe/thoth-client';
-import { toContractClaim } from '@txpipe/thoth-core/claim';
+import { nullifierOf, toContractClaim } from '@txpipe/thoth-core/claim';
 
-// In getAttestationWitness:
-const claim = toContractClaim(attestment.claim);
-// In getSignatures:
-const signatures = slotSignaturesOf(attestment.collected);
+// In your contract's getAttestationWitness:
+return [privateState, toContractClaim(attestment.claim)];
+
+// In your contract's getSignatures:
+return [privateState, slotSignaturesOf(attestment.collected)];
+
+// Off-chain, the vault key your predicate opens the claim with:
+const nullifier = nullifierOf(attestment.claim);
 ```
 
 Hand `slotSignaturesOf` exactly N attestations: set `collect`'s `threshold`
@@ -384,7 +388,9 @@ but does not count them. The contract rejects more or fewer signatures, and
 one that does not verify fails the proof instead of being skipped. Which slots
 signed stays private.
 
-See `@txpipe/thoth-contracts` for the circuit and the registry wiring.
+Pass `nullifier` to your predicate circuit, which opens the claim with
+`openClaim(nullifier)` and the holder secret. See `@txpipe/thoth-contracts`
+for the circuit and the registry wiring.
 
 Replay protection keys on the signed observation: app id, policy hash, subject
 hash, salt, window, values and `present`. The salt is the claim context digest
