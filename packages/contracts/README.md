@@ -91,7 +91,7 @@ has the same layout as tables. Attestors sign those seven fields.
 ### Proving cost
 
 What each circuit of the two test mocks costs to prove, measured with
-`npm run bench` on an AMD Ryzen 7 5700G (8 cores, 16 threads, 31 GiB) and the
+`npm run bench` on an AMD Ryzen 9 7940HS (8 cores, 16 threads, 31 GiB) and the
 proof server `midnightntwrk/proof-server:9.0.0`, three warm proofs per
 circuit. Both mocks are 2-of-3 with `V = 3`: `mock_attestation` has no byte
 slot (`W = 0`) and `mock_attestation_bytes` has one (`W = 1`). The proof
@@ -99,13 +99,13 @@ server verified every proof against its verifier key.
 
 | Mock                   | Circuit               | k   | Rows   | Proving key (MB) | Proof (B) | First proof (s) | Warm proof (s) | CPU per warm proof (s) | Peak memory (MB) |
 | ---------------------- | --------------------- | --- | ------ | ---------------- | --------- | --------------- | -------------- | ---------------------- | ---------------- |
-| mock_attestation       | verifyAttestation     | 14  | 13,646 | 24.7             | 5,772     | 1.85            | 1.46           | 11.4                   | 430              |
-| mock_attestation       | openAndRead           | 13  | 6,657  | 12.3             | 5,772     | 0.84            | 0.65           | 6.0                    | 251              |
-| mock_attestation       | openAndReadPresence   | 13  | 6,627  | 12.3             | 5,772     | 0.85            | 0.66           | 6.0                    | 237              |
-| mock_attestation       | openAndRequireMetric0 | 13  | 6,617  | 12.3             | 5,772     | 0.85            | 0.66           | 6.0                    | 249              |
-| mock_attestation       | openAndBindHost       | 14  | 12,680 | 24.6             | 5,772     | 1.58            | 1.22           | 10.8                   | 448              |
-| mock_attestation_bytes | verifyAttestation     | 14  | 15,593 | 24.7             | 5,772     | 1.94            | 1.53           | 11.6                   | 465              |
-| mock_attestation_bytes | openAndReadBytes      | 14  | 8,626  | 24.6             | 5,772     | 1.58            | 1.15           | 10.4                   | 454              |
+| mock_attestation       | verifyAttestation     | 14  | 13,646 | 24.7             | 5,772     | 2.46            | 1.87           | 10.8                   | 511              |
+| mock_attestation       | openAndRead           | 13  | 6,657  | 12.3             | 5,772     | 0.93            | 0.72           | 5.8                    | 256              |
+| mock_attestation       | openAndReadPresence   | 13  | 6,627  | 12.3             | 5,772     | 0.92            | 0.74           | 5.8                    | 252              |
+| mock_attestation       | openAndRequireMetric0 | 13  | 6,617  | 12.3             | 5,772     | 0.93            | 0.73           | 5.8                    | 248              |
+| mock_attestation       | openAndBindHost       | 14  | 12,680 | 24.6             | 5,772     | 2.00            | 1.38           | 10.3                   | 459              |
+| mock_attestation_bytes | verifyAttestation     | 14  | 15,593 | 24.7             | 5,772     | 2.37            | 1.80           | 11.2                   | 486              |
+| mock_attestation_bytes | openAndReadBytes      | 14  | 8,627  | 24.6             | 5,772     | 1.86            | 1.42           | 10.0                   | 449              |
 
 How to read it:
 
