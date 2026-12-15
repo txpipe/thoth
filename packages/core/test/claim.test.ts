@@ -172,10 +172,10 @@ describe('claimToMessage', () => {
       1n,
       3n, // V
       1n, // W, the byte-slot count
-      BigInt(nullifier[31] ?? -1),
       le(nullifier.slice(0, 31)),
-      31n, // holder byte 31
+      BigInt(nullifier[31] ?? -1),
       le(holder.slice(0, 31)),
+      31n, // holder byte 31
     ]);
   });
 
