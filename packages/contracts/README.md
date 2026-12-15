@@ -115,13 +115,13 @@ server verified every proof against its verifier key.
 
 | Mock                   | Circuit               | k   | Rows   | Proving key (MB) | Proof (B) | First proof (s) | Warm proof (s) | CPU per warm proof (s) | Peak memory (MB) |
 | ---------------------- | --------------------- | --- | ------ | ---------------- | --------- | --------------- | -------------- | ---------------------- | ---------------- |
-| mock_attestation       | verifyAttestation     | 14  | 12,177 | 24.7             | 5,772     | 1.79            | 1.38           | 11.3                   | 444              |
-| mock_attestation       | openAndRead           | 13  | 6,639  | 12.3             | 5,772     | 0.84            | 0.65           | 6.0                    | 229              |
-| mock_attestation       | openAndReadPresence   | 13  | 6,609  | 12.3             | 5,772     | 0.84            | 0.66           | 6.0                    | 235              |
-| mock_attestation       | openAndRequireMetric0 | 13  | 6,599  | 12.3             | 5,772     | 0.84            | 0.66           | 6.0                    | 235              |
-| mock_attestation       | openAndBindHost       | 14  | 12,662 | 24.6             | 5,772     | 1.59            | 1.21           | 10.8                   | 448              |
-| mock_attestation_bytes | verifyAttestation     | 14  | 14,123 | 24.7             | 5,772     | 1.78            | 1.43           | 11.5                   | 462              |
-| mock_attestation_bytes | openAndReadBytes      | 14  | 8,608  | 24.6             | 5,772     | 1.57            | 1.16           | 10.4                   | 426              |
+| mock_attestation       | verifyAttestation     | 14  | 12,177 | 24.7             | 5,772     | 2.01            | 1.49           | 10.6                   | 505              |
+| mock_attestation       | openAndRead           | 13  | 6,639  | 12.3             | 5,772     | 1.03            | 0.82           | 5.7                    | 256              |
+| mock_attestation       | openAndReadPresence   | 13  | 6,609  | 12.3             | 5,772     | 0.91            | 0.68           | 5.7                    | 260              |
+| mock_attestation       | openAndRequireMetric0 | 13  | 6,599  | 12.3             | 5,772     | 0.94            | 0.71           | 5.8                    | 253              |
+| mock_attestation       | openAndBindHost       | 14  | 12,662 | 24.6             | 5,772     | 1.76            | 1.46           | 10.1                   | 439              |
+| mock_attestation_bytes | verifyAttestation     | 14  | 14,123 | 24.7             | 5,772     | 1.92            | 1.54           | 10.8                   | 430              |
+| mock_attestation_bytes | openAndReadBytes      | 14  | 8,609  | 24.6             | 5,772     | 1.89            | 1.74           | 9.8                    | 452              |
 
 How to read it:
 
@@ -171,9 +171,10 @@ From the [glossary](https://github.com/txpipe/thoth/blob/main/CONTEXT.md):
   policy.
 - `policyHash` is in the sealed `policyHashes` set (`"Unaccepted policy"`).
   The membership check discloses which accepted policy the claim used.
-- `getSignatures` supplies exactly `N` signatures, each named by a registry
-  slot. The slots strictly increase (`"Registry slots not increasing"`), so
-  none repeats, are below `M` (`"Registry slot out of range"`) and hold a key
+- `getSignatures` supplies exactly `N` signatures (`N > 0`,
+  `"Threshold must be positive"`), each named by a registry slot. The slots
+  strictly increase (`"Registry slots not increasing"`), so none repeats, are
+  below `M` (`"Registry slot out of range"`) and hold a key
   (`"Empty registry slot"`), and every signature verifies against its slot's
   key (`"Insufficient valid signatures"`). One invalid signature fails the
   proof; it is not skipped. Pin at least `N` distinct keys or no claim is ever

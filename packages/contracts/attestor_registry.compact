@@ -53,11 +53,13 @@ module attestor_registry<#M> {
 
   /// Require each of the N signatures to verify over `msg` against the key in
   /// the slot it names: `sigs[j].signature` against
-  /// `keys[sigs[j].registryIndex]`. Slots must strictly increase, so no slot
-  /// counts twice, and each must be below M and hold a key: an empty slot has
-  /// no attestor behind it. The slots stay private: every key is read, and no
-  /// ledger operation depends on which slots are named.
+  /// `keys[sigs[j].registryIndex]`. The threshold N must be positive, slots
+  /// must strictly increase so no slot counts twice, and each must be below M
+  /// and hold a key: an empty slot has no attestor behind it. The slots stay
+  /// private: every key is read, and no ledger operation depends on which
+  /// slots are named.
   export circuit requireSignatures<#N>(msg: Vector<7, Field>, sigs: Vector<N, SlotSignature>): [] {
+    assert(N > 0, "Threshold must be positive");
     // order[1] is one past the last slot seen; a Uint<17> holds 65,536.
     const order = fold((acc: [Boolean, Uint<17>], s: SlotSignature) =>
                        [acc[0] && (s.registryIndex as Uint<17>) >= acc[1],

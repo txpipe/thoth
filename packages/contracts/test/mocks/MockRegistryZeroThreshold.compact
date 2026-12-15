@@ -1,0 +1,15 @@
+// Test mock: calls the registry's `requireSignatures<0>`, so a test can reach
+// its positive-threshold guard.
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+import "../../attestor_registry"<3> prefix R_;
+
+export circuit requireZero(msg: Vector<7, Field>): [] {
+  R_requireSignatures<0>(msg, []);
+}
+
+constructor() {
+  R_initRegistry();
+}

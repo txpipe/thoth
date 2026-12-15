@@ -6,6 +6,7 @@ The registry verified one signature per registry slot: `signatures[i]` against `
 
 The registry now checks exactly N signatures, each against the slot it names. The `getSignatures` witness returns N entries of a registry slot and a signature (`SlotSignature`), and `requireSignatures` requires that:
 
+- the threshold N is positive, so an unsigned claim cannot pass;
 - the slots strictly increase, so no slot counts twice;
 - the last slot is below M, which bounds all of them;
 - each slot holds a key, since an empty slot has no attestor behind it;

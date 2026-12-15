@@ -4,13 +4,16 @@
 import {
   CompactTypeField,
   CompactTypeVector,
+  createCircuitContext,
   createConstructorContext,
+  dummyContractAddress,
   type JubjubSchnorrSignature,
   jubjubSchnorrVerify,
 } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';
 import { pureCircuits } from '../artifacts/mock_attestation/contract/index.js';
 import { Contract as DoubleInitContract } from '../artifacts/mock_registry_double_init/contract/index.js';
+import { Contract as ZeroThresholdContract } from '../artifacts/mock_registry_zero_threshold/contract/index.js';
 import {
   DEFAULT_HOLDER_SECRET,
   EMPTY_KEY_SIGNATURE,
@@ -170,6 +173,24 @@ describe('named signatures', () => {
   it.each([1, 3])('rejects %i signatures where the threshold is 2', async (count) => {
     const all = named([0, sig(a)], [1, sig(b)], [2, sig(c)]);
     await expect(submit(all.slice(0, count))).rejects.toThrow(/getSignatures return value/);
+  });
+
+  it('rejects a zero threshold', async () => {
+    const coinPk = '0'.repeat(64);
+    const contract = new ZeroThresholdContract<null>({
+      seedKeys: ({ privateState }) => [privateState, [a.pk, b.pk, c.pk]],
+    });
+    const deploy = await contract.initialState(createConstructorContext(null, coinPk));
+    const ctx = createCircuitContext({
+      circuitId: 'requireZero',
+      contractAddress: dummyContractAddress(),
+      coinPublicKeyOrZswapState: coinPk,
+      contractState: deploy.currentContractState.data,
+      privateState: null,
+    });
+    await expect(contract.circuits.requireZero(ctx, pureCircuits.message(claim))).rejects.toThrow(
+      'Threshold must be positive',
+    );
   });
 
   // Which attestors signed is private: two submissions of one claim from

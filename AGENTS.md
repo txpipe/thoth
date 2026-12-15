@@ -199,6 +199,8 @@ READMEs don't repeat it.
   W=0 layout, for the cross-layout test. `MockAddressHash.compact` is the
   compiled oracle for the cardano address hash. `MockRegistryDoubleInit.compact`
   calls `initRegistry` twice in its constructor to reach the double-init guard.
+  `MockRegistryZeroThreshold.compact` calls `requireSignatures<0>` to reach the
+  positive-threshold guard.
 - The parity tests draw seeded random claims from
   `packages/contracts/test/helpers/random-claims.ts`. A failing test names its
   seed; rerun with `THOTH_SEED=<seed>` to replay it.
