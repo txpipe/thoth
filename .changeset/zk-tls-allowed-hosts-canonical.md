@@ -1,8 +1,8 @@
 ---
-'@txpipe/thoth-zk-tls': patch
+'@txpipe/thoth-zk-tls': minor
 ---
 
-Canonicalize `allowedHosts` entries in the WHATWG host form the attested URL
-carries, so an internationalized name or a long-form IPv6 literal matches, and
-refuse spellings `URL` would rewrite instead of committing to an entry that can
-never match.
+Refuse non-canonical `allowedHosts` entries (including Unicode internationalized
+names, non-canonical IPv6 literals, leading port zeros, percent-escapes and
+alternate IPv4 notations) with an error naming the canonical WHATWG host to
+write, so a policy never commits to an entry that cannot match an attested URL.
