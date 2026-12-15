@@ -257,7 +257,9 @@ export const proveWith = async <PK>(
   attestor: AttestorDescriptor<ZkFetchDefinition, PK>,
   request: ZkFetchRequest,
 ): Promise<ZkFetchEvidence> => {
-  const prover = provers[attestor.id];
+  // Only an own entry counts: an id such as `constructor` would otherwise read
+  // the function `Object.prototype` supplies.
+  const prover = Object.hasOwn(provers, attestor.id) ? provers[attestor.id] : undefined;
   if (prover === undefined) {
     throw new Error(`no prover configured for attestor ${attestor.id}`);
   }

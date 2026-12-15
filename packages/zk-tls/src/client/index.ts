@@ -306,8 +306,10 @@ export const zkFetchClient = {
       throw new Error(`appId must be ${APP_ID_BYTES} bytes, got ${appId.length}`);
     }
     const trustedIds = new Set(attestorIdsOf(trusted));
+    // An own-property test, so an id such as `constructor` cannot pass on the
+    // function `Object.prototype` supplies.
     for (const id of trustedIds) {
-      if (provers[id] === undefined) {
+      if (!Object.hasOwn(provers, id)) {
         throw new Error(`no prover configured for attestor ${id}`);
       }
     }
