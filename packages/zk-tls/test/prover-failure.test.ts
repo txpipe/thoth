@@ -179,9 +179,33 @@ describe('zkFetchProver failure reasons, from a stubbed Reclaim client', () => {
   });
 
   it.each([
+    { steps: [] },
+    { steps: ['connecting'] },
+    { steps: ['connecting', 'waiting-for-verification'] },
+  ] as const)(
+    'reports a thrown ERROR_AUTHENTICATION_FAILED after $steps as transport',
+    async ({ steps }) => {
+      const thrown = new core.AttestorError('ERROR_AUTHENTICATION_FAILED', REMOTE_TEXT);
+      failAfter(steps, thrown);
+      const error = await proveError({ url: 'https://localhost/price' });
+      expectReason(error, 'transport');
+      expect((error as Error).cause).toBe(thrown);
+    },
+  );
+
+  it('reports a thrown ERROR_BAD_REQUEST during connecting as transport', async () => {
+    const thrown = new core.AttestorError('ERROR_BAD_REQUEST', REMOTE_TEXT);
+    failAfter(['connecting'], thrown);
+    const error = await proveError({ url: 'https://localhost/price' });
+    expectReason(error, 'transport');
+    expect((error as Error).cause).toBe(thrown);
+  });
+
+  it.each([
     { code: 'ERROR_INVALID_CLAIM', steps: ['connecting', 'waiting-for-verification'] },
-    { code: 'ERROR_AUTHENTICATION_FAILED', steps: ['connecting'] },
     { code: 'ERROR_INTERNAL', steps: ['connecting', 'waiting-for-verification'] },
+    { code: 'ERROR_BAD_REQUEST', steps: ['connecting', 'sending-request-data'] },
+    { code: 'ERROR_BAD_REQUEST', steps: ['connecting', 'waiting-for-verification'] },
   ] as const)('leaves a thrown $code after $steps unclassified', async ({ code, steps }) => {
     const thrown = new core.AttestorError(code, REMOTE_TEXT);
     failAfter(steps, thrown);

@@ -7,10 +7,9 @@
 // stubbed; `packages/tlsn/test/live.test.ts` runs it for real.
 import { randomBytes } from 'node:crypto';
 import { descriptorOf } from '@txpipe/thoth-attestor';
-import { buildTrustedSet } from '@txpipe/thoth-client';
+import { buildTrustedSet, slotSignaturesOf } from '@txpipe/thoth-client';
 import { jubjubVerifier } from '@txpipe/thoth-client/jubjub';
-import type { Claim } from '@txpipe/thoth-core/claim';
-import { toContractClaim } from '@txpipe/thoth-core/claim';
+import { type Claim, nullifierOf, toContractClaim } from '@txpipe/thoth-core/claim';
 import {
   TLSN_CLAIM_CONTEXT_EXTENSION,
   type TlsnPolicy,
@@ -32,14 +31,7 @@ import {
 import { beforeAll, describe, expect, it } from 'vitest';
 import { type B_Claim, pureCircuits } from '../artifacts/mock_attestation_bytes/contract/index.js';
 import { jubjubKeyPair, type Submission, submit } from './helpers/acceptance.js';
-import {
-  APP_ID,
-  bytesIdOf,
-  DUMMY_SIGNATURE,
-  flip,
-  makeNotaryKey,
-  splitHalves,
-} from './helpers/fixtures.js';
+import { APP_ID, flip, makeNotaryKey, nullifierOfByteClaim, padded32 } from './helpers/fixtures.js';
 import { createPrivateState } from './helpers/private-state.js';
 import { MockAttestationBytesSim } from './helpers/sim.js';
 
@@ -48,7 +40,7 @@ const URL_ = `https://${HOST}/repos/x`;
 const BODY = '{"stars":1234,"forks":56,"owner":{"login":"octocat","email":"private@example.com"}}';
 const TIME = 1_700_000_000;
 
-// Two numeric facts and one byte fact, sized for the V=3, B=2, K=24 mock. Typed as both
+// Two numeric facts and one byte fact, sized for the V=3, W=1 mock. Typed as both
 // kinds' policy: the same object is valid for zkFetch and for tlsn@1.
 const policy: TlsnPolicy & ZkFetchPolicy = {
   allowedHosts: ['example.com'],
@@ -164,12 +156,7 @@ const collectSubmission = async (secret = holderSecret): Promise<Submission> => 
     },
   );
   honestClaim = claim;
-  const signatures = registryKeys.map(
-    (_, slot) =>
-      collected.find((entry) => entry.registryIndex === slot)?.attestation.signature ??
-      DUMMY_SIGNATURE,
-  );
-  return { claim: toContractClaim(claim), signatures, commitRand: randomBytes(32) };
+  return { claim: toContractClaim(claim), signatures: slotSignaturesOf(collected) };
 };
 
 // A fresh ledger that seals the app id and the policy under both kinds, so the dApp
@@ -209,33 +196,34 @@ describe('tlsn@1 cross-seam acceptance', () => {
       holder: pureCircuits.holderCommitment(holderSecret),
       ...window,
       present: [true, true, false],
-      bytePresent: [true, true],
+      bytePresent: [true],
       values: [1234n, 56n, 0n],
-      byteHalves: splitHalves(
-        (() => {
-          const login = new Uint8Array(32);
-          login.set(Buffer.from('octocat'));
-          return login;
-        })(),
-      ),
+      byteValues: [padded32('octocat')],
     });
-    expect(honest.signatures[2]).toBe(DUMMY_SIGNATURE);
+    expect(honest.signatures.map((entry) => entry.registryIndex)).toEqual([0n, 1n]);
   });
 
   it('accepts the honest claim end to end', async () => {
     const sim = await freshLedger();
     await submit(sim, honest, holderSecret);
-    expect(sim.ledgerView().B_claimsVault.member(bytesIdOf(honest.claim, honest.commitRand))).toBe(
-      true,
+    expect(sim.ledgerView().B_claimsVault.member(nullifierOfByteClaim(honest.claim))).toBe(true);
+  });
+
+  it('lets the holder open the accepted claim by its off-chain nullifier', async () => {
+    const sim = await freshLedger();
+    await submit(sim, honest, holderSecret);
+    await sim.call(
+      'openAndReadBytes',
+      { ...honest, holderSecret },
+      nullifierOf(honestClaim),
+      padded32('octocat'),
     );
   });
 
-  it('refuses a resubmission of the accepted claim under fresh vault randomness', async () => {
+  it('refuses a resubmission of the accepted claim', async () => {
     const sim = await freshLedger();
     await submit(sim, honest, holderSecret);
-    await expect(
-      submit(sim, { ...honest, commitRand: randomBytes(32) }, holderSecret),
-    ).rejects.toThrow('Observation replay');
+    await expect(submit(sim, honest, holderSecret)).rejects.toThrow('Observation replay');
   });
 
   const otherSecret = randomBytes(32);
@@ -247,13 +235,14 @@ describe('tlsn@1 cross-seam acceptance', () => {
       mutate: (c: B_Claim) => ({ ...c, present: [true, false, false] }),
     },
     {
+      name: 'the byte presence mask',
+      mutate: (c: B_Claim) => ({ ...c, bytePresent: [false] }),
+    },
+    {
       name: 'the byte value',
       mutate: (c: B_Claim) => ({
         ...c,
-        byteHalves: [
-          flip(c.byteHalves[0] ?? new Uint8Array(16), 0),
-          c.byteHalves[1] ?? new Uint8Array(16),
-        ],
+        byteValues: [flip(c.byteValues[0] ?? new Uint8Array(32), 0)],
       }),
     },
     {
@@ -269,6 +258,10 @@ describe('tlsn@1 cross-seam acceptance', () => {
     {
       name: 'the subject',
       mutate: (c: B_Claim) => ({ ...c, subjectHash: flip(c.subjectHash, 0) }),
+    },
+    {
+      name: 'the window start',
+      mutate: (c: B_Claim) => ({ ...c, windowStart: c.windowStart + 1n }),
     },
     { name: 'the window end', mutate: (c: B_Claim) => ({ ...c, windowEnd: c.windowEnd + 1n }) },
     { name: 'the salt', mutate: (c: B_Claim) => ({ ...c, salt: flip(c.salt, 0) }) },

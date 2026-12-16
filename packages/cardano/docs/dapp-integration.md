@@ -29,9 +29,8 @@ walkthrough.
   contract must seal it.
 - **`appId`.** The 32 bytes naming your app, signed into every claim.
 - **`valueSlots`.** Your contract's `#V`, the numeric slot count, up to 64.
-- **`byteSlots`.** Optional: the number of 32-byte byte values you measure,
-  W, up to 64. The contract's `#B` is `2W`, since each value is two 16-byte
-  halves. Defaults to `0`.
+- **`byteSlots`.** Optional: your contract's `#W`, the number of 32-byte byte
+  values you measure, up to 64. Defaults to `0`.
 - **`read`.** Your own read of the event, in the observation shape the client
   and the attestors share. `collect` stops waiting for it at `expiresAt` and
   throws `expired`; a read it abandons keeps running until your provider
@@ -60,7 +59,7 @@ const client = cardanoClient.init({
   policy, // see The policy below
   appId, // 32 bytes
   valueSlots: 3, // the contract's #V
-  byteSlots: 1, // one byte value; the contract's #B is 2
+  byteSlots: 1, // the contract's #W, one byte value
   read: (locator) => readOutputObservation({ source, ...locator }),
 });
 ```
@@ -202,35 +201,44 @@ unchanged; those are your provider's errors, not threshold failures.
 ## Handing it to the contract
 
 `attestment.claim` is the claim every collected attestor signed, and
-`attestment.collected[i]` pairs a signature with the registry slot it answered
-from.
+`attestment.collected` holds exactly `threshold` attestations, sorted by the
+registry slot each answered from.
 
 ```ts
-import { toContractClaim } from '@txpipe/thoth-core/claim';
+import { slotSignaturesOf } from '@txpipe/thoth-client';
+import { nullifierOf, toContractClaim } from '@txpipe/thoth-core/claim';
 
 // In your contract's getAttestationWitness:
-return [toContractClaim(attestment.claim), signatures, commitRand];
+return [privateState, toContractClaim(attestment.claim)];
+
+// In your contract's getSignatures:
+return [privateState, slotSignaturesOf(attestment.collected)];
+
+// Off-chain, the vault key your predicate opens the claim with:
+const nullifier = nullifierOf(attestment.claim);
 ```
 
-`getAttestationWitness` returns the claim in the contract's shape, one
-signature per registry slot, and 32 random bytes for the vault commitment.
-Place each `attestment.collected[i].attestation.signature` at that entry's
-`registryIndex` in the signature vector; slots you did not collect need a
-placeholder signature that never verifies, as the acceptance test does.
-`verifyAttestation` rebuilds the signed message with `buildMessage`, counts the
-signatures that verify against the sealed registry, and checks the policy hash,
-holder, window and nullifier before it vaults the claim. The
+`getAttestationWitness` returns the claim in the contract's shape, and
+`getSignatures` returns exactly N signatures, each named by its registry slot,
+in slot order. Send no placeholder for a slot you did not collect: the
+contract takes N signatures, so set `threshold` to its N.
+
+`verifyAttestation` rebuilds the signed message with `buildMessage`, verifies
+each signature against the key of the slot it names, without revealing which
+slots signed, and checks the policy hash, holder, window and nullifier before
+it vaults the claim under its nullifier.
+Pass `nullifier` to your predicate circuit, which opens the claim with
+`openClaim(nullifier)` and the holder secret. The
 [contracts README](../../contracts/README.md#guarantees-and-limits) lists every
 check.
 
 - **Seal the policy hash.** Insert `cardanoPolicyHashOf(policy)` into the
   constructor's `policyHashes` set with `disclose`. A claim under another
-  policy is rejected before the signature count.
+  policy is rejected before the signatures are checked.
 - **Size the module to the slot map.** `#V` is your numeric slot count and
-  `#B` is `2W`. `#K` follows from the wire layout in the
-  [attestation header](../../contracts/attestation.compact). For the policy
-  above, `#V` is 3, `#B` is 2 and `#K` is 24. The client's
-  `valueSlots` must equal `#V`, and `byteSlots` must equal `#B / 2`. `init`
+  `#W` your byte slot count ([attestation header](../../contracts/attestation.compact)).
+  For the policy above, `#V` is 3 and `#W` is 1. The client's
+  `valueSlots` must equal `#V`, and `byteSlots` must equal `#W`. `init`
   checks that the slot map fits, not that it matches the deployed contract.
 - **Bind the holder in the predicate.** `verifyAttestation` checks
   `claim.holder == holderCommitment(getHolderSecret())` and vaults the claim

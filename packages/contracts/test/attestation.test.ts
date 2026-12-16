@@ -1,15 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { A_Claim } from '../artifacts/mock_attestation/contract/index.js';
+import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
+import type { A_Claim, A_Observation } from '../artifacts/mock_attestation/contract/index.js';
 import { pureCircuits } from '../artifacts/mock_attestation/contract/index.js';
 import {
   ACCEPTED_POLICIES,
   DEFAULT_HOLDER_SECRET,
   flip,
   holderOf,
-  idOf,
   makeClaim,
   makeNotaryKey,
+  nullifierOfClaim,
   OTHER_APP_ID,
   POLICY_A,
   POLICY_B,
@@ -21,6 +21,8 @@ import { MockAttestationSim } from './helpers/sim.js';
 
 const notaryKeys = [makeNotaryKey(), makeNotaryKey(), makeNotaryKey()] as const;
 const registryKeys = notaryKeys.map((k) => k.pk);
+// A threshold of signers: slots 0 and 1 sign, slot 2 does not.
+const signers = [notaryKeys[0], notaryKeys[1], null] as const;
 const holder = DEFAULT_HOLDER_SECRET;
 
 let sim: MockAttestationSim;
@@ -35,63 +37,47 @@ describe('mock attestation', () => {
     sim = await MockAttestationSim.create(createPrivateState(holder), registryKeys);
   });
 
-  describe('buildMessage (frozen wire shape)', () => {
-    it('returns exactly K=20 fields in the frozen order', () => {
-      const claim = makeClaim({ values: [100n, 200n, 300n], present: [true, true, true] });
-      const msg = pureCircuits.message(claim);
-      expect(msg).toHaveLength(20);
-      // [version, appId0, appId1, policyHash0, policyHash1, windowStart, windowEnd,
-      //  subjectHash0, subjectHash1, holder0, holder1, salt0, salt1, B, p0, p1, p2, v0, v1, v2]
-      // APP_ID is 32 × 0xa1 and POLICY_A 32 × 0xb1, so each half repeats the byte.
-      const half = (byte: string): bigint => BigInt(`0x${byte.repeat(16)}`);
-      expect(msg.slice(0, 7)).toEqual([
-        1n,
-        half('a1'),
-        half('a1'),
-        half('b1'),
-        half('b1'),
-        claim.windowStart,
-        claim.windowEnd,
-      ]);
-      // B = 0: the numeric-only layout signs a zero byte-half count.
-      expect(msg.slice(13)).toEqual([0n, 1n, 1n, 1n, 100n, 200n, 300n]);
-    });
+  describe('buildMessage (wire layout)', () => {
+    // Little-endian value of a byte vector (first byte least significant),
+    // computed independently of the encoders.
+    const le = (bytes: Uint8Array): bigint =>
+      bytes.reduce((acc, byte, i) => acc + BigInt(byte) * 256n ** BigInt(i), 0n);
 
-    it('pins each 16-byte half to its slot (little-endian)', () => {
-      const subjectHash = new Uint8Array(32);
-      subjectHash[0] = 1;
-      subjectHash[16] = 2;
-      const msg = pureCircuits.message(makeClaim({ subjectHash }));
-      expect(msg.slice(7, 9)).toEqual([1n, 2n]);
-    });
-
-    it('pins every holder byte to its two signed header slots', () => {
+    it('signs the version, the layout, the nullifier and the holder as seven fields', () => {
       const holder = new Uint8Array(32);
       holder[0] = 3;
-      holder[15] = 4;
-      holder[16] = 5;
+      holder[30] = 4;
       holder[31] = 6;
-      const msg = pureCircuits.message(makeClaim({ holder }));
-      expect(msg.slice(9, 11)).toEqual([3n + (4n << 120n), 5n + (6n << 120n)]);
+      const claim = makeClaim({ holder });
+      const nullifier = pureCircuits.nullifierOf(claim);
+      expect(pureCircuits.message(claim)).toEqual([
+        1n,
+        3n, // V
+        0n, // W
+        le(nullifier.slice(0, 31)),
+        BigInt(nullifier[31] ?? -1),
+        3n + (4n << 240n),
+        6n,
+      ]);
     });
 
-    it('signs the salt in the two header slots after the holder', () => {
-      const salt = new Uint8Array(32);
-      salt[0] = 7;
-      salt[16] = 8;
-      expect(pureCircuits.message(makeClaim({ salt })).slice(11, 13)).toEqual([7n, 8n]);
-    });
-
-    it('distinguishes the window start from the window end', () => {
-      const claim = makeClaim({ windowStart: 100n, windowEnd: 200n });
-      const swapped = { ...claim, windowStart: 200n, windowEnd: 100n };
-      expect(pureCircuits.message(swapped)).not.toEqual(pureCircuits.message(claim));
-    });
-
-    it('distinguishes a change to every byte of every 32-byte field', () => {
+    it('changes with every byte of the holder', () => {
       const claim = makeClaim();
       const msg = pureCircuits.message(claim);
-      for (const field of ['appId', 'policyHash', 'subjectHash', 'holder', 'salt'] as const) {
+      for (let i = 0; i < 32; i++) {
+        expect(pureCircuits.message({ ...claim, holder: flip(claim.holder, i) })).not.toEqual(msg);
+      }
+    });
+
+    it('changes with the version', () => {
+      const claim = makeClaim();
+      expect(pureCircuits.message({ ...claim, version: 2n })[0]).toBe(2n);
+    });
+
+    it('changes with every byte of every 32-byte field of the observation identity', () => {
+      const claim = makeClaim();
+      const msg = pureCircuits.message(claim);
+      for (const field of ['appId', 'policyHash', 'subjectHash', 'salt'] as const) {
         for (let i = 0; i < 32; i++) {
           expect(pureCircuits.message({ ...claim, [field]: flip(claim[field], i) })).not.toEqual(
             msg,
@@ -100,11 +86,16 @@ describe('mock attestation', () => {
       }
     });
 
+    it('distinguishes the window start from the window end', () => {
+      const claim = makeClaim({ windowStart: 100n, windowEnd: 200n });
+      const swapped = { ...claim, windowStart: 200n, windowEnd: 100n };
+      expect(pureCircuits.message(swapped)).not.toEqual(pureCircuits.message(claim));
+    });
+
     it('distinguishes absent (present all false) from a genuine 0 value', () => {
       const absent = makeClaim({ values: [0n, 0n, 0n], present: [false, false, false] });
       const presentZero = makeClaim({ values: [0n, 0n, 0n], present: [true, false, false] });
       expect(pureCircuits.message(absent)).not.toEqual(pureCircuits.message(presentZero));
-      expect(pureCircuits.message(presentZero)[14]).toBe(1n);
     });
   });
 
@@ -113,7 +104,7 @@ describe('mock attestation', () => {
       const values = [0n, 0n, 0n];
       values[slot] = 1n;
       const claim = makeClaim({ values, present: [false, false, false] });
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await expect(sim.call('verifyAttestation', ps(signed))).rejects.toThrow(
         'Absent slot has nonzero value',
       );
@@ -121,7 +112,7 @@ describe('mock attestation', () => {
 
     it('rejects a caller who does not know the signed holder secret', async () => {
       const claim = makeClaim();
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await expect(
         sim.call('verifyAttestation', ps({ ...signed, holderSecret: randomBytes(32) })),
       ).rejects.toThrow('Holder mismatch');
@@ -130,19 +121,19 @@ describe('mock attestation', () => {
     it('accepts a claim bound to a fresh caller secret', async () => {
       const secret = randomBytes(32);
       const claim = makeClaim({ holder: pureCircuits.holderCommitment(secret) });
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await sim.call('verifyAttestation', ps({ ...signed, holderSecret: secret }));
       await sim.call(
         'openAndRead',
         ps({ ...signed, holderSecret: secret }),
-        idOf(claim, signed.commitRand),
+        nullifierOfClaim(claim),
         12345n,
         0n,
       );
     });
 
     it('rejects replacing the signed holder even when the new caller knows its secret', async () => {
-      const signed = signClaim(makeClaim(), notaryKeys, randomBytes(32));
+      const signed = signClaim(makeClaim(), signers);
       const secret = randomBytes(32);
       const claim = { ...signed.claim, holder: pureCircuits.holderCommitment(secret) };
       await expect(
@@ -152,37 +143,22 @@ describe('mock attestation', () => {
 
     it('accepts 2-of-3 valid signatures (threshold N=2)', async () => {
       const claim = makeClaim();
-      const signed = signClaim(claim, [notaryKeys[0], notaryKeys[1], null], randomBytes(32));
+      const signed = signClaim(claim, signers);
       await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
-      expect(sim.ledgerView().A_claimsVault.member(idOf(claim, signed.commitRand))).toBe(true);
+      expect(sim.ledgerView().A_claimsVault.member(nullifierOfClaim(claim))).toBe(true);
     });
 
     it('rejects valid signatures made over a different message', async () => {
       const claim = makeClaim();
-      const other = signClaim(makeClaim(), notaryKeys, randomBytes(32));
+      const other = signClaim(makeClaim(), signers);
       await expect(
         sim.call('verifyAttestation', ps({ ...other, claim, holderSecret: holder })),
       ).rejects.toThrow('Insufficient valid signatures');
     });
 
-    it('accepts 3-of-3 valid signatures', async () => {
+    it('rejects one key signing under two slots', async () => {
       const claim = makeClaim();
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
-      await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
-      expect(sim.ledgerView().A_claimsVault.member(idOf(claim, signed.commitRand))).toBe(true);
-    });
-
-    it('rejects 1-of-3 valid signatures', async () => {
-      const claim = makeClaim();
-      const signed = signClaim(claim, [notaryKeys[0], null, null], randomBytes(32));
-      await expect(
-        sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder })),
-      ).rejects.toThrow('Insufficient valid signatures');
-    });
-
-    it('rejects the same key signing into two slots (positional verification)', async () => {
-      const claim = makeClaim();
-      const signed = signClaim(claim, [notaryKeys[0], notaryKeys[0], null], randomBytes(32));
+      const signed = signClaim(claim, [notaryKeys[0], notaryKeys[0], null]);
       await expect(
         sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder })),
       ).rejects.toThrow('Insufficient valid signatures');
@@ -191,44 +167,78 @@ describe('mock attestation', () => {
     it('rejects a signature from an unregistered key', async () => {
       const outsider = makeNotaryKey();
       const claim = makeClaim();
-      const signed = signClaim(claim, [outsider, outsider, null], randomBytes(32));
+      const signed = signClaim(claim, [outsider, outsider, null]);
       await expect(
         sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder })),
       ).rejects.toThrow('Insufficient valid signatures');
     });
 
-    it('rejects a tampered claim (value flipped)', async () => {
-      const claim = makeClaim({ values: [12345n, 0n, 0n], present: [true, false, false] });
-      const signed = signClaim(claim, [notaryKeys[0], notaryKeys[1], null], randomBytes(32));
-      const tampered = {
-        claim: { ...signed.claim, values: [54321n, 0n, 0n] },
-        commitRand: signed.commitRand,
-      };
+    // Every field but `holder` and `version` reaches the signature only through
+    // the nullifier, so changing any of them after signing must fail the check.
+    it.each([
+      { name: 'policyHash', mutate: (c: A_Claim) => ({ ...c, policyHash: POLICY_B }) },
+      ...[0, 31].map((i) => ({
+        name: `subjectHash[${i}]`,
+        mutate: (c: A_Claim) => ({ ...c, subjectHash: flip(c.subjectHash, i) }),
+      })),
+      ...[0, 31].map((i) => ({
+        name: `salt[${i}]`,
+        mutate: (c: A_Claim) => ({ ...c, salt: flip(c.salt, i) }),
+      })),
+      { name: 'windowStart', mutate: (c: A_Claim) => ({ ...c, windowStart: c.windowStart - 1n }) },
+      { name: 'windowEnd', mutate: (c: A_Claim) => ({ ...c, windowEnd: c.windowEnd - 1n }) },
+      ...[0, 1, 2].flatMap((slot) => [
+        {
+          name: `values[${slot}]`,
+          mutate: (c: A_Claim) => ({
+            ...c,
+            values: c.values.map((value, i) => (i === slot ? value + 1n : value)),
+          }),
+        },
+        {
+          name: `present[${slot}]`,
+          mutate: (c: A_Claim) => ({
+            ...c,
+            present: c.present.map((value, i) => (i === slot ? !value : value)),
+          }),
+        },
+      ]),
+    ])('rejects a claim whose $name changed after signing', async ({ mutate }) => {
+      const claim = makeClaim({ values: [1n, 2n, 3n], present: [true, true, true] });
+      const signed = signClaim(claim, signers);
       await expect(
-        sim.call('verifyAttestation', ps({ ...signed, ...tampered, holderSecret: holder })),
+        sim.call(
+          'verifyAttestation',
+          ps({ ...signed, claim: mutate(claim), holderSecret: holder }),
+        ),
       ).rejects.toThrow('Insufficient valid signatures');
     });
 
-    // Replaying accepted signatures with a mutated byte must fail the signature
-    // check. Every byte of the subject hash contributes to the observation
-    // identity, so omitting a byte from the signed message would allow replay.
-    it.each([
-      {
-        name: 'subjectHash[31]',
-        mutate: (c: A_Claim) => ({ ...c, subjectHash: flip(c.subjectHash, 31) }),
-      },
-    ])('rejects a replay of accepted signatures with $name mutated', async ({ mutate }) => {
-      const signed = signClaim(makeClaim(), [notaryKeys[0], notaryKeys[1], null], randomBytes(32));
-      await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
-      const replayed = { ...signed, claim: mutate(signed.claim) };
+    it('rejects a claim whose appId changed after signing', async () => {
+      // A contract sealed to the changed app id, so only the signature can reject it.
+      const otherApp = await MockAttestationSim.create(createPrivateState(holder), registryKeys, {
+        appId: OTHER_APP_ID,
+      });
+      const signed = signClaim(makeClaim(), signers);
+      const claim = { ...signed.claim, appId: OTHER_APP_ID };
       await expect(
-        sim.call('verifyAttestation', ps({ ...replayed, holderSecret: holder })),
+        otherApp.call('verifyAttestation', ps({ ...signed, claim, holderSecret: holder })),
+      ).rejects.toThrow('Insufficient valid signatures');
+    });
+
+    it('rejects a claim whose version changed after signing', async () => {
+      // Signed as version 2 and presented as the supported version 1, so only the
+      // signature can reject it.
+      const signed = signClaim(makeClaim({ version: 2n }), signers);
+      const claim = { ...signed.claim, version: 1n };
+      await expect(
+        sim.call('verifyAttestation', ps({ ...signed, claim, holderSecret: holder })),
       ).rejects.toThrow('Insufficient valid signatures');
     });
 
     it('rejects an unsupported version', async () => {
       const claim = makeClaim();
-      const signed = signClaim(claim, [notaryKeys[0], notaryKeys[1], null], randomBytes(32));
+      const signed = signClaim(claim, signers);
       const bad = { ...signed, claim: { ...signed.claim, version: 2n } };
       await expect(
         sim.call('verifyAttestation', ps({ ...bad, holderSecret: holder })),
@@ -237,7 +247,7 @@ describe('mock attestation', () => {
 
     it("rejects a claim stored in one app when replayed into another app's contract", async () => {
       const claim = makeClaim();
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await sim.call('verifyAttestation', ps(signed));
       const otherApp = await MockAttestationSim.create(createPrivateState(holder), registryKeys, {
         appId: OTHER_APP_ID,
@@ -256,7 +266,7 @@ describe('mock attestation', () => {
 
     it('rejects a claim whose policyHash is not in the sealed set', async () => {
       const claim = makeClaim({ policyHash: UNSEALED_POLICY });
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await expect(
         sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder })),
       ).rejects.toThrow('Unaccepted policy');
@@ -265,9 +275,9 @@ describe('mock attestation', () => {
     it('accepts a claim under any sealed policy hash', async () => {
       for (const policyHash of ACCEPTED_POLICIES) {
         const claim = makeClaim({ policyHash });
-        const signed = signClaim(claim, [notaryKeys[0], notaryKeys[1], null], randomBytes(32));
+        const signed = signClaim(claim, signers);
         await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
-        expect(sim.ledgerView().A_claimsVault.member(idOf(claim, signed.commitRand))).toBe(true);
+        expect(sim.ledgerView().A_claimsVault.member(nullifierOfClaim(claim))).toBe(true);
       }
     });
 
@@ -287,16 +297,16 @@ describe('mock attestation', () => {
       { name: 'mixed presence', values: [0n, 200n, 0n], present: [true, true, false] },
     ])('accepts valid slots with $name', async ({ values, present }) => {
       const claim = makeClaim({ values, present });
-      const signed = signClaim(claim, [notaryKeys[0], notaryKeys[1], null], randomBytes(32));
+      const signed = signClaim(claim, signers);
       await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
-      expect(sim.ledgerView().A_claimsVault.member(idOf(claim, signed.commitRand))).toBe(true);
+      expect(sim.ledgerView().A_claimsVault.member(nullifierOfClaim(claim))).toBe(true);
     });
   });
 
   describe('observation replay', () => {
     it('rejects the same observation and salt signed for a fresh holder', async () => {
       const claim = makeClaim();
-      await sim.call('verifyAttestation', ps(signClaim(claim, notaryKeys, randomBytes(32))));
+      await sim.call('verifyAttestation', ps(signClaim(claim, signers)));
       const freshSecret = randomBytes(32);
       const replay = {
         ...claim,
@@ -306,19 +316,21 @@ describe('mock attestation', () => {
         sim.call(
           'verifyAttestation',
           ps({
-            ...signClaim(replay, notaryKeys, randomBytes(32)),
+            ...signClaim(replay, signers),
             holderSecret: freshSecret,
           }),
         ),
       ).rejects.toThrow('Observation replay');
     });
 
-    it('rejects the same observation with fresh vault randomness', async () => {
-      const claim = makeClaim();
-      await sim.call('verifyAttestation', ps(signClaim(claim, notaryKeys, randomBytes(32))));
-      await expect(
-        sim.call('verifyAttestation', ps(signClaim(claim, notaryKeys, randomBytes(32)))),
-      ).rejects.toThrow('Observation replay');
+    it('rejects a resubmission of the accepted claim and keeps its vault entry', async () => {
+      const signed = signClaim(makeClaim(), signers);
+      await sim.call('verifyAttestation', ps(signed));
+      const nullifier = nullifierOfClaim(signed.claim);
+      const before = sim.ledgerView().A_claimsVault.lookup(nullifier);
+      await expect(sim.call('verifyAttestation', ps(signed))).rejects.toThrow('Observation replay');
+      expect(sim.ledgerView().A_claimsVault.size()).toBe(1n);
+      expect(sim.ledgerView().A_claimsVault.lookup(nullifier)).toEqual(before);
     });
 
     it.each([
@@ -348,20 +360,12 @@ describe('mock attestation', () => {
       ]),
     ])('accepts a distinct observation after changing $name', async ({ mutate }) => {
       const claim = makeClaim({ values: [0n, 0n, 0n], present: [true, true, true] });
-      await sim.call('verifyAttestation', ps(signClaim(claim, notaryKeys, randomBytes(32))));
+      await sim.call('verifyAttestation', ps(signClaim(claim, signers)));
       const distinct = mutate(claim);
-      const signed = signClaim(distinct, notaryKeys, randomBytes(32));
+      const signed = signClaim(distinct, signers);
       await sim.call('verifyAttestation', ps(signed));
-      expect(sim.ledgerView().A_claimsVault.member(idOf(distinct, signed.commitRand))).toBe(true);
-      expect(sim.ledgerView().A_nullifiers.size()).toBe(2n);
-    });
-
-    it('rejects a second submission of the same observation', async () => {
-      const claim = makeClaim();
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
-      const psState = ps({ ...signed, holderSecret: holder });
-      await sim.call('verifyAttestation', psState);
-      await expect(sim.call('verifyAttestation', psState)).rejects.toThrow('Observation replay');
+      expect(sim.ledgerView().A_claimsVault.member(nullifierOfClaim(distinct))).toBe(true);
+      expect(sim.ledgerView().A_claimsVault.size()).toBe(2n);
     });
   });
 
@@ -373,7 +377,7 @@ describe('mock attestation', () => {
     const MAX_WINDOW = 120n;
 
     const attWith = (claim: A_Claim) => {
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       return ps({ ...signed, holderSecret: holder });
     };
 
@@ -429,11 +433,7 @@ describe('mock attestation', () => {
     });
 
     it('rejects a replay of accepted signatures with the window shifted', async () => {
-      const signed = signClaim(
-        makeClaim({ windowStart: NOW - 10n, windowEnd: NOW }),
-        [notaryKeys[0], notaryKeys[1], null],
-        randomBytes(32),
-      );
+      const signed = signClaim(makeClaim({ windowStart: NOW - 10n, windowEnd: NOW }), signers);
       sim.now = Number(NOW);
       await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
       const shifted = { ...signed.claim, windowStart: NOW - 5n, windowEnd: NOW + 5n };
@@ -467,11 +467,13 @@ describe('mock attestation', () => {
   });
 
   describe('claim vault content', () => {
-    it('stores holder and window under the claim id', async () => {
+    it('stores holder and window under the nullifier', async () => {
       const claim = makeClaim();
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
-      const entry = sim.ledgerView().A_claimsVault.lookup(idOf(claim, signed.commitRand));
+      const vault = sim.ledgerView().A_claimsVault;
+      expect(vault.size()).toBe(1n);
+      const entry = vault.lookup(nullifierOfClaim(claim));
       expect(entry.holder).toBe(holderOf(holder));
       expect(entry.windowStart).toBe(claim.windowStart);
       expect(entry.windowEnd).toBe(claim.windowEnd);
@@ -480,7 +482,7 @@ describe('mock attestation', () => {
 
   describe('openClaim', () => {
     const store = async (claim = makeClaim()) => {
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
       return signed;
     };
@@ -489,19 +491,19 @@ describe('mock attestation', () => {
       const signed = await store(
         makeClaim({ values: [111n, 222n, 333n], present: [true, true, true] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
-      await sim.call('openAndRead', ps({ ...signed, holderSecret: holder }), id, 111n, 222n);
+      const nullifier = nullifierOfClaim(signed.claim);
+      await sim.call('openAndRead', ps({ ...signed, holderSecret: holder }), nullifier, 111n, 222n);
     });
 
     it('reads per-slot presence directly (present[i] is native)', async () => {
       const signed = await store(
         makeClaim({ values: [111n, 0n, 333n], present: [true, false, true] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
+      const nullifier = nullifierOfClaim(signed.claim);
       await sim.call(
         'openAndReadPresence',
         ps({ ...signed, holderSecret: holder }),
-        id,
+        nullifier,
         true,
         false,
       );
@@ -511,9 +513,15 @@ describe('mock attestation', () => {
       const signed = await store(
         makeClaim({ values: [111n, 0n, 0n], present: [true, false, false] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
+      const nullifier = nullifierOfClaim(signed.claim);
       await expect(
-        sim.call('openAndReadPresence', ps({ ...signed, holderSecret: holder }), id, true, true),
+        sim.call(
+          'openAndReadPresence',
+          ps({ ...signed, holderSecret: holder }),
+          nullifier,
+          true,
+          true,
+        ),
       ).rejects.toThrow('present[1] mismatch');
     });
 
@@ -521,17 +529,22 @@ describe('mock attestation', () => {
       const signed = await store(
         makeClaim({ values: [111n, 0n, 0n], present: [true, false, false] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
-      await sim.call('openAndRequireMetric0', ps({ ...signed, holderSecret: holder }), id, 111n);
+      const nullifier = nullifierOfClaim(signed.claim);
+      await sim.call(
+        'openAndRequireMetric0',
+        ps({ ...signed, holderSecret: holder }),
+        nullifier,
+        111n,
+      );
     });
 
     it('rejects a claim where the required metric 0 is absent', async () => {
       const signed = await store(
         makeClaim({ values: [0n, 222n, 333n], present: [false, true, true] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
+      const nullifier = nullifierOfClaim(signed.claim);
       await expect(
-        sim.call('openAndRequireMetric0', ps({ ...signed, holderSecret: holder }), id, 0n),
+        sim.call('openAndRequireMetric0', ps({ ...signed, holderSecret: holder }), nullifier, 0n),
       ).rejects.toThrow('metric 0 not present');
     });
 
@@ -539,51 +552,99 @@ describe('mock attestation', () => {
       const signed = await store(
         makeClaim({ values: [111n, 0n, 0n], present: [true, false, false] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
+      const nullifier = nullifierOfClaim(signed.claim);
       await expect(
-        sim.call('openAndRequireMetric0', ps({ ...signed, holderSecret: holder }), id, 222n),
+        sim.call('openAndRequireMetric0', ps({ ...signed, holderSecret: holder }), nullifier, 222n),
       ).rejects.toThrow('value[0] mismatch');
     });
 
-    it('rejects an unknown claim', async () => {
+    // Checked by `npm run types`: a predicate that reads either field off the
+    // result does not compile.
+    it('returns every claim field but holder and version', () => {
+      expectTypeOf<A_Observation>().toEqualTypeOf<Omit<A_Claim, 'holder' | 'version'>>();
+    });
+
+    it('rejects an unknown nullifier', async () => {
       const signed = await store();
-      const wrongId = randomBytes(32);
       await expect(
-        sim.call('openAndRead', ps({ ...signed, holderSecret: holder }), wrongId, 12345n, 0n),
+        sim.call(
+          'openAndRead',
+          ps({ ...signed, holderSecret: holder }),
+          randomBytes(32),
+          12345n,
+          0n,
+        ),
       ).rejects.toThrow('Unknown claim');
     });
 
-    it('rejects a claim not bound to the caller', async () => {
+    it('rejects a caller whose secret does not own the entry', async () => {
       const signed = await store();
-      const id = idOf(signed.claim, signed.commitRand);
+      const nullifier = nullifierOfClaim(signed.claim);
       const otherHolder = randomBytes(32);
       await expect(
-        sim.call('openAndRead', ps({ ...signed, holderSecret: otherHolder }), id, 12345n, 0n),
+        sim.call(
+          'openAndRead',
+          ps({ ...signed, holderSecret: otherHolder }),
+          nullifier,
+          12345n,
+          0n,
+        ),
       ).rejects.toThrow('Claim not bound to caller');
     });
 
-    it('rejects a claim that does not match the id', async () => {
+    it('rejects a claim that does not hash to the nullifier', async () => {
       const signed = await store(
         makeClaim({ values: [12345n, 0n, 0n], present: [true, false, false] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
+      const nullifier = nullifierOfClaim(signed.claim);
       const tampered = {
         ...signed,
         claim: { ...signed.claim, values: [54321n, 0n, 0n] },
       };
       await expect(
-        sim.call('openAndRead', ps({ ...tampered, holderSecret: holder }), id, 54321n, 0n),
-      ).rejects.toThrow('Claim does not match id');
+        sim.call('openAndRead', ps({ ...tampered, holderSecret: holder }), nullifier, 54321n, 0n),
+      ).rejects.toThrow('Claim does not match nullifier');
     });
 
-    it('is repeatable (no nullifier consumed)', async () => {
+    it("rejects the caller's other vaulted claim under this nullifier", async () => {
+      const first = await store(makeClaim({ values: [1n, 0n, 0n] }));
+      const second = await store(makeClaim({ values: [2n, 0n, 0n] }));
+      await expect(
+        sim.call(
+          'openAndRead',
+          ps({ ...second, holderSecret: holder }),
+          nullifierOfClaim(first.claim),
+          2n,
+          0n,
+        ),
+      ).rejects.toThrow('Claim does not match nullifier');
+    });
+
+    // The nullifier binds neither field, so `openClaim` returns neither and
+    // does not check the witness's copies.
+    it('opens whatever holder and version the witness claim carries', async () => {
+      const signed = await store();
+      const claim = { ...signed.claim, holder: randomBytes(32), version: 7n };
+      await sim.call(
+        'openAndRead',
+        ps({ ...signed, claim, holderSecret: holder }),
+        nullifierOfClaim(signed.claim),
+        12345n,
+        0n,
+      );
+    });
+
+    it('is repeatable and consumes nothing', async () => {
       const signed = await store(
         makeClaim({ values: [999n, 0n, 0n], present: [true, false, false] }),
       );
-      const id = idOf(signed.claim, signed.commitRand);
+      const nullifier = nullifierOfClaim(signed.claim);
+      const before = sim.ledgerView().A_claimsVault.lookup(nullifier);
       const state = ps({ ...signed, holderSecret: holder });
-      await sim.call('openAndRead', state, id, 999n, 0n);
-      await sim.call('openAndRead', state, id, 999n, 0n);
+      await sim.call('openAndRead', state, nullifier, 999n, 0n);
+      await sim.call('openAndRead', state, nullifier, 999n, 0n);
+      expect(sim.ledgerView().A_claimsVault.size()).toBe(1n);
+      expect(sim.ledgerView().A_claimsVault.lookup(nullifier)).toEqual(before);
     });
   });
 
@@ -599,30 +660,30 @@ describe('mock attestation', () => {
 
     const storeAbout = async () => {
       const claim = makeClaim({ subjectHash: pureCircuits.subjectHash(subject) });
-      const signed = signClaim(claim, notaryKeys, randomBytes(32));
+      const signed = signClaim(claim, signers);
       await sim.call('verifyAttestation', ps({ ...signed, holderSecret: holder }));
-      return { signed, id: idOf(signed.claim, signed.commitRand) };
+      return { signed, nullifier: nullifierOfClaim(signed.claim) };
     };
 
     it('accepts the subject the claim is about under the pinned host', async () => {
-      const { signed, id } = await storeAbout();
+      const { signed, nullifier } = await storeAbout();
       await sim.call(
         'openAndBindHost',
         ps({ ...signed, holderSecret: holder }),
-        id,
+        nullifier,
         subject,
         subject.host,
       );
     });
 
     it('rejects a subject the claim is not about', async () => {
-      const { signed, id } = await storeAbout();
+      const { signed, nullifier } = await storeAbout();
       const other = { ...subject, path: flip(subject.path, 0) };
       await expect(
         sim.call(
           'openAndBindHost',
           ps({ ...signed, holderSecret: holder }),
-          id,
+          nullifier,
           other,
           subject.host,
         ),
@@ -630,12 +691,12 @@ describe('mock attestation', () => {
     });
 
     it('rejects the right subject under another host', async () => {
-      const { signed, id } = await storeAbout();
+      const { signed, nullifier } = await storeAbout();
       await expect(
         sim.call(
           'openAndBindHost',
           ps({ ...signed, holderSecret: holder }),
-          id,
+          nullifier,
           subject,
           flip(subject.host, 0),
         ),

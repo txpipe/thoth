@@ -27,10 +27,10 @@ contract. The [package README](../README.md) explains the terms; the
   contract seals the same bytes at deploy and rejects a claim for any other.
 - **`valueSlots`.** Your contract's `#V`, the numeric slot count. Each
   attestor caps the slot counts it accepts; check its
-  [limits](https://github.com/txpipe-shop/thoth/tree/main/packages/zk-tls#guarantees-and-limits)
+  [limits](https://github.com/txpipe/thoth/tree/main/packages/zk-tls#guarantees-and-limits)
   with its operator.
-- **`byteSlots`.** Optional: half your contract's `#B`, since the contract
-  stores each 32-byte value as two 16-byte halves. Defaults to `0`.
+- **`byteSlots`.** Optional: your contract's `#W`, the number of 32-byte byte
+  values. Defaults to `0`.
 - **`provers`.** Where evidence comes from, keyed by attestor id. Each entry
   points at that attestor's own witness: `zkFetchProver({ witnessUrl })`, or any
   object with a `prove(request)` method. Every attestor in `trusted` needs an
@@ -114,7 +114,9 @@ const proved = await client.proveReq(
   { holder, windowStart: BigInt(start), windowEnd: BigInt(start + 60) },
 );
 
-const attestment = await proved.attest(); // or .attest(txpipeDescriptor.id)
+// Ask exactly the contract's N attestors (2 here); with no ids, attest() asks
+// every pinned attestor and returns one attestation for each.
+const attestment = await proved.attest(txpipeDescriptor.id, eryxDescriptor.id);
 ```
 
 `proveReq` fetches through every pinned attestor's witness and requires them
@@ -123,7 +125,10 @@ the holder and window through the [claim context](../../../CONTEXT.md#the-claim)
 digest ([ADR 0011](../../../docs/adr/0011-evidence-binds-the-claim-context.md)).
 Leave room in `windowEnd` for a slow proof: evidence observed after it is
 refused (see [Collecting a threshold](#collecting-a-threshold)).
-`attest` then asks the named attestors, or all of them, to sign it.
+`attest` then asks the named attestors, or all of them, to sign it. It
+returns one attestation per attestor asked, in the order asked, and throws on
+the first one that fails, so it does not wait for a threshold or try a spare;
+`collect` does both.
 
 ## Collecting a threshold
 
@@ -172,7 +177,8 @@ The two fields with protocol meaning:
   `contains` match only guards the response.
 - `responseRedactions` is Reclaim's reveal whitelist, by `regex`, `jsonPath`
   or `xPath`. The selected slices are the only parts of the response the
-  witness, and so the evidence, ever sees.
+  witness, and so the evidence, ever sees. An empty list reveals the whole
+  response.
 
 The policy owns both. The client proves every request with the policy's rules:
 a request that omits them gets the policy's, and one that supplies its own must
@@ -201,6 +207,20 @@ full-width `＊`. Write a literal `*` in the path or query as `%2A`, which
 Reclaim compares byte for byte. The subject keeps that spelling, so pass the
 `%2A` form to `zkFetchSubjectOf` when you compute the subject hash your
 contract expects.
+
+The signed URL cannot contain `#`, a second `?` or a brace in its path, and its
+query must already be spelled the way URL parsing spells it. The witness checks
+the sent request against the URL's parsed path, with `%7B` and `%7D` decoded to
+braces, and the raw text between its first and second `?`, fragment included.
+The subject hashes the path and query as `URL` parses them: the query runs to
+the `#` with every later `?`, characters such as a space, `'`, `"`, `<`, `>` and
+non-ASCII are percent-encoded, and tabs, line breaks and trailing control
+characters are dropped. Wherever the two differ, the subject would name text
+that was never sent or miss text that was, so the client and the attestor refuse
+the URL, and the error names the spelling to write. Write a literal `?` or `#`
+as `%3F` or `%23`, a space as `%20`, and a brace in the path as `%7b` or `%7d`
+in lowercase, since the witness decodes only the uppercase form. Both sides
+compare these byte for byte; pass the same spelling to `zkFetchSubjectOf`.
 
 The subject hash binds the **signed** body. An empty body contributes
 `sha256('')` and does not bind the body the witness sent: the witness checks the
@@ -265,7 +285,9 @@ both the client and the attestor reject a policy that crosses the regions.
 hash. The same rules under a different spelling hash the same: array order,
 the order of a rule's keys, empty redaction keys and an absent array are inert. The schema refuses
 Reclaim's `invert` and `hash` and any `{{param}}` template, so evidence whose
-signed rules carry them is refused too.
+signed rules carry them is refused too. It also refuses an empty redaction,
+whose `regex`, `jsonPath` and `xPath` are all absent or empty, which Reclaim
+would refuse on every prove.
 
 ### Regex engine
 
@@ -314,7 +336,7 @@ Under every mode, the client and the attestor refuse a signed body that
 contains `*`. Reclaim's comparison treats a signed `*` as equal to a `*` in the
 transcript, and the caller chooses which request bytes it redacts to `*`, so
 each one would leave a sent byte unbound. A body that needs a literal `*`
-escapes it, for example as `*` in JSON. `zkFetchBodyHashOf` refuses such
+escapes it, for example as `\u002a` in JSON. `zkFetchBodyHashOf` refuses such
 a body too.
 
 An endpoint that accepts a body but has nothing to say in it should send a
@@ -336,7 +358,7 @@ There is no method-based default: a policy that fetches both a bodyless GET and
 a POST with a variable body uses one client and policy per body rule (the
 contract seals a set of hashes), or sends the same fixed harmless body for both
 when both requests can carry it. A witness that compared the body
-unconditionally would let `ignored` bind it too, but Reclaim 5.1.6 does not.
+unconditionally would let `ignored` bind it too, but Reclaim 5.2.0 does not.
 
 The policy has no response-size bound: `responseText` is the transcript as the
 client saw it and the witness does not sign it. Limit transport payloads
@@ -345,21 +367,44 @@ separately if you need to.
 ## Handing it to the contract
 
 `attestment.claim` is the claim every attestor signed and `attestment.message`
-is its flat encoding; each `attestment.collected[i]` carries the
-`registryIndex` your trusted set assigned to the attestor that signed it. Place
-each signature at its slot in the contract's fixed signature vector and call
-`verifyAttestation` with the claim in the contract's shape,
-`toContractClaim(attestment.claim)`, for numeric-only claims too; the
-[wire order](../../../docs/DESIGN.md#wire-order) shows that shape.
+is its flat encoding. Each entry of `attestment.collected` carries the
+`registryIndex` your trusted set assigned to the attestor that signed it. How
+many entries there are depends on how you collected:
+
+- `collect` returns exactly `threshold` attestations, sorted by slot.
+- `proved.attest(...ids)` returns one attestation per attestor asked, in the
+  order asked, and every pinned attestor's when you pass no ids.
+
+The contract takes the claim in its own shape,
+`toContractClaim(attestment.claim)`, for numeric-only claims too (the
+[wire order](../../../docs/DESIGN.md#wire-order) shows that shape), and exactly
+N signatures, each named by its slot, in slot order. `slotSignaturesOf` builds
+them; send no dummy for a slot that did not sign.
 
 ```ts
-import { toContractClaim } from '@txpipe/thoth-core/claim';
+import { slotSignaturesOf } from '@txpipe/thoth-client';
+import { nullifierOf, toContractClaim } from '@txpipe/thoth-core/claim';
 
-// In getAttestationWitness:
-const claim = toContractClaim(attestment.claim);
+// In your contract's getAttestationWitness:
+return [privateState, toContractClaim(attestment.claim)];
+
+// In your contract's getSignatures:
+return [privateState, slotSignaturesOf(attestment.collected)];
+
+// Off-chain, the vault key your predicate opens the claim with:
+const nullifier = nullifierOf(attestment.claim);
 ```
 
-See `@txpipe/thoth-contracts` for the circuit and the registry wiring.
+Hand `slotSignaturesOf` exactly N attestations: set `collect`'s `threshold`
+to the contract's N, or pass `attest` exactly N ids. If you asked more
+attestors, choose N of the entries before you call it; it sorts them by slot
+but does not count them. The contract rejects more or fewer signatures, and
+one that does not verify fails the proof instead of being skipped. Which slots
+signed stays private.
+
+Pass `nullifier` to your predicate circuit, which opens the claim with
+`openClaim(nullifier)` and the holder secret. See `@txpipe/thoth-contracts`
+for the circuit and the registry wiring.
 
 Replay protection keys on the signed observation: app id, policy hash, subject
 hash, salt, window, values and `present`. The salt is the claim context digest

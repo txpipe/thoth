@@ -11,6 +11,7 @@ import {
   zkFetchSchemasWithin,
 } from '@txpipe/thoth-zk-tls';
 import { zkFetchAttestor } from '@txpipe/thoth-zk-tls/attestor';
+import type { ZkFetchAttestationInput } from '@txpipe/thoth-zk-tls/client';
 import { describe, expect, it, vi } from 'vitest';
 import { disclosureRules, FIXTURE } from './helpers/helper.js';
 
@@ -59,7 +60,7 @@ const expectRejectedUnverified = async (
   const { attestor, verify, sign } = watchedAttestor(limits);
   await expect(
     attestor.attest({
-      policy: (input.policy ?? policy) as ZkFetchPolicy,
+      policy: (input.policy ?? policy) as ZkFetchAttestationInput['policy'],
       evidence: (input.evidence ?? fixture) as never,
       claim: (input.claim ?? claim) as never,
     }),
@@ -262,7 +263,8 @@ describe('zkFetch attestor configured input limits', () => {
     // the extra slots; reaching it is what this test checks.
     await expect(
       attestor.attest({
-        policy,
+        // `attest` takes the schema's input type, whose arrays are mutable.
+        policy: policy as ZkFetchAttestationInput['policy'],
         evidence: fixture as never,
         claim: { ...claim, values: repeat(count, 0), present: repeat(count, false) } as never,
       }),

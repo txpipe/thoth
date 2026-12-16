@@ -18,10 +18,21 @@ import {
   type TlsnPolicy,
   type TlsnPresentationVerifier,
   tlsnClaimContextDigestOf,
+  tlsnEvidenceSchema,
   verifiedPresentationSchema,
 } from '../index.js';
 import { TLSN_CLAIM_CONTEXT_KEY, type TlsnProver, type TlsnRequest } from '../prover/index.js';
+import { TlsnProverError } from '../prover-error.js';
 import type { TlsnClientConfig } from './index.js';
+
+/**
+ * The reasons a prover can report. A JS prover can set any `reason` at
+ * runtime, so only these count.
+ */
+const PROVER_REASONS: ReadonlySet<string> = new Set<TlsnProverError['reason']>([
+  'transport',
+  'no-match',
+]);
 
 /** The holder and window fields every client entry point validates. */
 export const proveOptionsShape = {
@@ -105,7 +116,14 @@ export const bindRequestToClaimContext = (
 /**
  * Prove with the prover pinned to one attestor.
  *
- * @throws if the attestor has no prover, or whatever the prover throws.
+ * The prover gets its own copy, so it cannot change the request that other
+ * provers read. A prover's error can carry remote text, so it is replaced by
+ * one that carries only its reason.
+ *
+ * @throws {@link TlsnProverError} with the prover's reason and no cause, if the
+ *   prover throws one with a known reason.
+ * @throws `ZodError` if the evidence is malformed.
+ * @throws `Error` if the attestor has no prover or the prover fails otherwise.
  */
 export const proveWith = async <PK>(
   provers: Readonly<Record<string, TlsnProver>>,
@@ -116,7 +134,16 @@ export const proveWith = async <PK>(
   if (prover === undefined) {
     throw new Error(`no prover for attestor ${attestor.id}`);
   }
-  return prover.prove(request);
+  let proved: TlsnEvidence;
+  try {
+    proved = await prover.prove(copyRequest(request));
+  } catch (error) {
+    if (error instanceof TlsnProverError && PROVER_REASONS.has(error.reason)) {
+      throw new TlsnProverError(error.reason);
+    }
+    throw new Error(`tlsn prover for attestor ${attestor.id} failed`);
+  }
+  return tlsnEvidenceSchema.parse(proved);
 };
 
 /** Whether any revealed run of bytes contains `needle`. */

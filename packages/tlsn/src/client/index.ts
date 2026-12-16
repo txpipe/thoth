@@ -92,7 +92,7 @@ export interface TlsnClientConfig<PK, S> {
   readonly appId: Uint8Array;
   /** The contract's `#V`. */
   readonly valueSlots: number;
-  /** Half the contract's `#B`: each byte value takes two halves. Defaults to `0`. */
+  /** The contract's `#W`. Defaults to `0`. */
   readonly byteSlots?: number;
   /** One evidence source per attestor id, each pointing at that attestor's own notary. */
   readonly provers: Readonly<Record<string, TlsnProver>>;
@@ -134,6 +134,11 @@ export interface TlsnClient<PK, S> {
   /**
    * Prove through every attestor's notary and require the presentations to
    * agree on one claim before any attestor is contacted.
+   *
+   * Like `collect`'s, its errors carry no remote error text. A prover's error
+   * is rethrown without its message or cause: as a `TlsnProverError` with the
+   * same reason, or as an `Error` that names only the attestor whose prover
+   * failed.
    *
    * @throws `ZodError` if the holder is not 32 bytes, the window is out of range or
    *   inverted, or a prover returns malformed evidence.

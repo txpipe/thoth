@@ -2,7 +2,8 @@
 // sign its claim context digest, and must derive one claim — once
 // numeric-only, once with a byte value slot.
 // Opt-in through `WITNESS_URLS`, skipped otherwise (`npm test` stays offline
-// and deterministic). See the README's "Live check".
+// and deterministic). See "Live check" in
+// `packages/zk-tls/docs/attestor-guide.md`.
 import { claimToMessage } from '@txpipe/thoth-core/claim';
 import {
   assertEvidenceMatchesPolicy,

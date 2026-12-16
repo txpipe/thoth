@@ -225,11 +225,12 @@ proposal.
   byte slot. If your model parses strings, the policy's byte rule canonicalizes
   the disclosed string into the 32-byte slot, zero-padding shorter values; a
   value that does not fit is not certifiable and its slot stays unpresent. Your
-  claim carries one flag per byte slot (`present[V + i]`); the message and the
-  contract use the split shape in the [wire order](DESIGN.md#wire-order). So a
-  dApp returns `toContractClaim(claim)` (from `@txpipe/thoth-core/claim`) from
+  claim carries one flag per byte slot (`present[V + i]`); the contract's `Claim`
+  keeps those flags in their own `bytePresent` vector, beside `byteValues`, as the
+  [wire order](DESIGN.md#wire-order) shows. So a dApp returns
+  `toContractClaim(claim)` (from `@txpipe/thoth-core/claim`) from
   `getAttestationWitness`, never your claim itself, even with `W = 0`, whose
-  empty `bytePresent`/`byteHalves` the contract still requires.
+  empty `bytePresent`/`byteValues` the contract still requires.
 - `appId` and `holder` come from the claim proposal. The holder is a per-claim
   commitment, not an identity; the contract checks it against the caller's
   secret and checks `appId` against the app id it seals.
@@ -242,7 +243,8 @@ proposal.
   payload can carry one because the signer binds it, while a kind whose instance
   reads the fact must derive one from the read, and if the values are guessable
   that needs a secret the attestor set shares, which this repo does not yet
-  design for that case. A public salt reveals the fact through the nullifier.
+  design for that case. A public salt reveals the fact through the nullifier,
+  and so through the claims vault, which the nullifier keys (ADR 0016).
 
 ### Binding the claim context
 
@@ -262,7 +264,9 @@ private source that the instance reads needs its own answer for binding and for
 salt secrecy; this guide does not cover that case.
 
 The claim does not commit to the evidence (ADR 0007). Everything the contract
-or app must rely on has to be a field of the signed message.
+or app must rely on has to be a field of the claim, which the signed message
+commits to: `version` and `holder` directly, every other field through the
+nullifier (ADR 0015).
 
 ## 6. The definition
 
@@ -292,8 +296,12 @@ an operator who pairs the definition with `buildAttestor` keeps them. A kind
 whose instance reads the fact has no key or root to check: its instance's `read`
 is the assumption, and the app's trusted set is what makes it acceptable.
 
-`message` is `claimToMessage(claim)`. A kind that needs a different message
-shape can return another type, but then it needs its own contract module.
+`message` is `claimToMessage(claim)`: seven fields, the claim's version, its
+layout, its nullifier (`nullifierOf(claim)`) and its holder
+([wire order](DESIGN.md#wire-order)). Both functions come from
+`@txpipe/thoth-core/claim` and need no key. A kind that needs a different
+message shape can return another type, but then it needs its own contract
+module.
 
 ## 7. The instance
 
@@ -303,7 +311,7 @@ In your `attest`:
 - parse every input with the definition's schemas, capped to the instance's
   input limits. The attestor serves untrusted callers, so cap every array and
   string before any element is parsed, or a request with millions of slots
-  costs you a message with millions of fields. zkFetch takes the operator's
+  costs you a hash over millions of fields. zkFetch takes the operator's
   `limits` and parses with `zkFetchSchemasWithin(limits)`;
 - run `definition.verify`;
 - derive the claim yourself from the verified evidence and sign that, not the
@@ -320,7 +328,7 @@ parsed proposal to stay short; a real kind signs the claim it derived, as
 The instance has no registry slot
 ([why](../packages/attestor/README.md#design-decisions)) and no fixed slot
 counts, so one instance and signing key can serve apps with different claim
-layouts. Each consuming contract enforces its own fixed `#V` and `#B`.
+layouts. Each consuming contract enforces its own fixed `#V` and `#W`.
 
 Infer the requested counts from `claim.values.length` and
 `claim.byteValues.length`, as `zkFetchAttestor` does. Derive the authoritative
@@ -342,8 +350,11 @@ The client runs on the user's machine and builds on `@txpipe/thoth-client` (see 
 - Derive the expected claim from the evidence yourself. Then vet every reply
   with `resolveAttestation({ trusted, member, attestation, verifier,
   expectedClaim })`, using `jubjubVerifier` from `@txpipe/thoth-client/jubjub`.
-- Group the replies by exact message. Place each signature at its member's
-  `registryIndex`, never by reply order.
+- Group the replies by exact message, and return exactly `threshold`
+  collected attestations over one message, sorted by `registryIndex`. The
+  contract takes exactly N signatures, each named by its slot, so a dApp
+  passes your result to `slotSignaturesOf` for its `getSignatures` witness.
+  Name a signature by its member's `registryIndex`, never by reply order.
 - Keep request secrets on the user's machine. The attestors see evidence, not
   credentials.
 
@@ -377,8 +388,9 @@ the attestor checks it again and refuses a different one.
 - **Acceptance.** Run the path end to end against the simulator, as
   `packages/contracts/test/acceptance.test.ts` does for a signed payload
   and `packages/contracts/test/acceptance-cardano.test.ts` for a kind that
-  reads its own source: honest claim accepted, each signed field mutated and
-  rejected, and a replay refused by the nullifier (the generic suite is
+  reads its own source: honest claim accepted and opened by its
+  `nullifierOf(claim)`, each signed field mutated and rejected, and a replay
+  refused by the nullifier (the generic suite is
   `packages/contracts/test/attestation.test.ts`). Where the evidence binds the
   holder, also check that the attestors refuse the replay, as
   `acceptance.test.ts` does.
@@ -386,7 +398,9 @@ the attestor checks it again and refuses a different one.
 ## Packaging
 
 A new kind is a new package under `packages/<kind>`. Add it to the root
-`package.json` `workspaces`, and to the build-first chain of the root `types`
-script if another workspace imports it (see
+`package.json` `workspaces` (after the packages it imports) and to
+`tsconfig.build.json`, and enable `composite` with `references` to the
+workspace packages it imports in its `tsconfig.json`. Add it to the root
+`tsconfig.json` `references` too, which type-checks its tests (see
 [CONTRIBUTING.md](../CONTRIBUTING.md#commands)). Pin
 `@midnight-ntwrk/compact-runtime` to the same version as the other packages.

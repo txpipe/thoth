@@ -100,7 +100,8 @@ export interface ZkFetchProver {
    * Fetch `request` and return the canonical evidence it attests.
    *
    * @throws {@link ZkFetchProverError} if the witness or the source cannot be
-   *   reached, or the response fails the request's disclosure rules. Only this
+   *   reached, the witness rejects the session or the auth request, or the response
+   *   fails the request's disclosure rules. Only this
    *   error gives `collect` a reason other than `evidence`.
    * @throws if the fetch or the witness fails otherwise.
    */
@@ -179,7 +180,7 @@ export interface ZkFetchClientConfig<V extends number, PK, S> {
   readonly appId: Uint8Array;
   /** The contract's `#V`. */
   readonly valueSlots: V;
-  /** Half the contract's `#B`: each byte value takes two halves. Defaults to `0`. */
+  /** The contract's `#W`. Defaults to `0`. */
   readonly byteSlots?: number;
   /** One evidence source per attestor id, each pointing at that attestor's own witness. */
   readonly provers: Readonly<Record<string, ZkFetchProver>>;
@@ -228,13 +229,19 @@ export interface ZkFetchClient<V extends number, PK, S> {
    * claim before any attestor is contacted. Every witness signs the holder and
    * window through the claim context digest.
    *
+   * Like `collect`'s, its errors carry no remote error text. A prover's error
+   * is rethrown without its message or cause: as a `ZkFetchProverError` with
+   * the same reason, or as an `Error` that names only the attestor whose
+   * prover failed.
+   *
    * @throws `ZodError` if the holder is not 32 bytes, the window is out of range or
    *   inverted, or a prover returns malformed evidence.
    * @throws `SecretHeaderError` if evidence carries a secret header value.
    * @throws `EvidenceTooDeepError` if the secret scan cannot finish because the
    *   evidence's JSON is nested too deeply.
-   * @throws {@link ZkFetchProverError} if a witness or the source cannot be reached, or
-   *   a response fails the policy's disclosure rules.
+   * @throws {@link ZkFetchProverError} if a witness or the source cannot be reached, a
+   *   witness rejects the session or the auth request, or a response fails the policy's
+   *   disclosure rules.
    * @throws `Error` if the request carries disclosure rules other than the policy's or
    *   sets the claim context key, a prover fails or answers for another origin, method,
    *   path or body, evidence fails the policy or does not fit the slot counts, or the
@@ -385,9 +392,10 @@ export type ZkFetchAttestationInput = AttestationInput<
 >;
 
 /**
- * Ask the selected attestors to sign the shared claim and vet each answer.
- * The contract counts the threshold; the client only checks that every
- * collected attestation commits to the same message.
+ * Ask the selected attestors to sign the shared claim and vet each answer,
+ * one attestation per attestor asked. The contract takes exactly N signatures;
+ * the client only checks that every collected attestation commits to the same
+ * message.
  *
  * @throws `AttestorNotInTrustedSetError` if an id is not in the trusted set.
  * @throws `AttestationMismatchError` on the first rejected attestation.

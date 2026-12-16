@@ -13,7 +13,8 @@ export class TlsnProverError extends Error {
   /**
    * Build the error from its reason.
    *
-   * @param options — `cause` is the underlying error, kept for local logs; `collect` drops it.
+   * @param options — `cause` is the underlying error, kept for local logs; `collect` and
+   *   `proveReq` drop it.
    */
   constructor(reason: TlsnProverError['reason'], options?: ErrorOptions) {
     super(`tlsn prover failed: ${reason}`, options);

@@ -16,9 +16,10 @@ import {
 /**
  * One pinned attestor and the registry slot this app assigned to it.
  *
- * `attestor_registry.compact` verifies `signatures[i]` against `keys[i]`, so
- * `registryIndex` is the index of `attestor.publicKey` in the app's deployed
- * registry. The app assigns it; the attestor does not know it.
+ * `attestor_registry.compact` verifies each signature against
+ * `keys[registryIndex]`, the slot the signature names, so `registryIndex` is
+ * the index of `attestor.publicKey` in the app's deployed registry. The app
+ * assigns it; the attestor does not know it.
  */
 export interface TrustedAttestor<
   D extends AttestorDefinition<string, z.ZodType, z.ZodType, z.ZodType>,
@@ -52,6 +53,10 @@ export interface TrustedSet<
   readonly [checked]: true;
 }
 
+/** The largest registry the contract's `Uint<16>` slots can address (`[0, 65535]`). */
+const MAX_REGISTRY_SIZE = 65_536;
+const MAX_SLOT = MAX_REGISTRY_SIZE - 1;
+
 /**
  * Build a checked {@link TrustedSet} from app-assigned slots.
  *
@@ -59,9 +64,14 @@ export interface TrustedSet<
  * distinct ids, keys and slots: a key pinned twice would let one attestor fill
  * two slots of the threshold.
  *
- * @throws {@link InvalidTrustedSetError} if `registrySize` is not a positive
- *   integer, the set is empty, two members share an id, a key or a slot, or a
- *   slot is outside `[0, registrySize)`; `reason` names the check.
+ * The returned set is a frozen copy of the validated members, so later changes
+ * to the input array or its member objects do not affect it. Each member's
+ * `attestor` is the caller's descriptor, shared by reference and not frozen.
+ *
+ * @throws {@link InvalidTrustedSetError} if `registrySize` is not an integer
+ *   in `[1, 65536]` (the range of the contract's `Uint<16>` slots), the set is
+ *   empty, two members share an id, a key or a slot, or a slot is outside
+ *   `[0, registrySize)`; `reason` names the check.
  * @example
  * ```ts
  * const trusted = buildTrustedSet({
@@ -83,33 +93,41 @@ export function buildTrustedSet<
   readonly attestors: readonly TrustedAttestor<D, PK>[];
 }): TrustedSet<D, PK> {
   const { registrySize, attestors } = options;
-  if (!Number.isSafeInteger(registrySize) || registrySize < 1) {
+  if (!Number.isSafeInteger(registrySize) || registrySize < 1 || registrySize > MAX_REGISTRY_SIZE) {
     throw new InvalidTrustedSetError('', 'registry-size');
-  }
-  if (attestors.length === 0) {
-    throw new InvalidTrustedSetError('', 'empty');
   }
   const ids = new Set<string>();
   const slots = new Set<number>();
   const keys: PK[] = [];
+  // Copy from the same reads the checks use, so a getter cannot return one
+  // value to the checks and another to the copy.
+  const pinned: TrustedAttestor<D, PK>[] = [];
   for (const { attestor, registryIndex } of attestors) {
-    if (ids.has(attestor.id)) {
-      throw new InvalidTrustedSetError(attestor.id, 'duplicate-id');
+    const { id, publicKey } = attestor;
+    if (ids.has(id)) {
+      throw new InvalidTrustedSetError(id, 'duplicate-id');
     }
-    if (keys.some((key) => structuredEquals(key, attestor.publicKey))) {
-      throw new InvalidTrustedSetError(attestor.id, 'duplicate-key');
+    if (keys.some((key) => structuredEquals(key, publicKey))) {
+      throw new InvalidTrustedSetError(id, 'duplicate-key');
     }
     if (!isSlotOf(registrySize, registryIndex)) {
-      throw new InvalidTrustedSetError(attestor.id, 'registry-index');
+      throw new InvalidTrustedSetError(id, 'registry-index');
     }
     if (slots.has(registryIndex)) {
-      throw new InvalidTrustedSetError(attestor.id, 'duplicate-slot');
+      throw new InvalidTrustedSetError(id, 'duplicate-slot');
     }
-    ids.add(attestor.id);
-    keys.push(attestor.publicKey);
+    ids.add(id);
+    keys.push(publicKey);
     slots.add(registryIndex);
+    pinned.push(Object.freeze({ attestor, registryIndex }));
   }
-  return { registrySize, attestors } as TrustedSet<D, PK>;
+  if (pinned.length === 0) {
+    throw new InvalidTrustedSetError('', 'empty');
+  }
+  return Object.freeze({
+    registrySize,
+    attestors: Object.freeze(pinned),
+  }) as TrustedSet<D, PK>;
 }
 
 /**
@@ -185,6 +203,50 @@ export interface CollectedAttestation<C, PK, S, Msg = FlatMessage> {
   readonly registryIndex: number;
   /** The attestation collected from that slot. */
   readonly attestation: Attestation<C, PK, S, Msg>;
+}
+
+/**
+ * One signature and the registry slot whose key the contract checks it
+ * against: an entry of the attestation module's `getSignatures` witness.
+ */
+export interface SlotSignature<S> {
+  /** The registry slot, as the contract's `Uint<16>`. */
+  readonly registryIndex: bigint;
+  /** The signature collected from that slot. */
+  readonly signature: S;
+}
+
+/**
+ * Name each collected signature by its registry slot, in slot order: the
+ * value a dApp's `getSignatures` witness returns.
+ *
+ * Pass exactly the threshold's attestations, as a kind's `collect` returns
+ * them. The contract checks `entries[j].signature` against the key in slot
+ * `entries[j].registryIndex` and requires the slots to increase, so the slot
+ * comes from the trusted set, never from the order the replies arrived in.
+ *
+ * @throws {RangeError} if a slot is not an integer in `[0, 65535]`, the
+ *   range of the contract's `Uint<16>` slot, or two attestations name the same
+ *   slot.
+ */
+export function slotSignaturesOf<S>(
+  collected: readonly CollectedAttestation<unknown, unknown, S, unknown>[],
+): SlotSignature<S>[] {
+  for (const { registryIndex } of collected) {
+    if (!Number.isInteger(registryIndex) || registryIndex < 0 || registryIndex > MAX_SLOT) {
+      throw new RangeError(`registry slot ${registryIndex} is not an integer in [0, ${MAX_SLOT}]`);
+    }
+  }
+  const sorted = [...collected].sort((a, b) => a.registryIndex - b.registryIndex);
+  sorted.forEach((entry, i) => {
+    if (i > 0 && sorted[i - 1]?.registryIndex === entry.registryIndex) {
+      throw new RangeError(`two signatures name registry slot ${entry.registryIndex}`);
+    }
+  });
+  return sorted.map(({ registryIndex, attestation }) => ({
+    registryIndex: BigInt(registryIndex),
+    signature: attestation.signature,
+  }));
 }
 
 /** Signature verification for the app's signature scheme. */

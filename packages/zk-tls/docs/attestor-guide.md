@@ -5,6 +5,13 @@ the address of your Reclaim witness, and run that witness. The
 [package README](../README.md) explains the terms; the
 [dApp guide](dapp-integration.md) covers the other side.
 
+> **License.** `@txpipe/thoth-zk-tls` is AGPL-3.0-only because it links Reclaim
+> Protocol's AGPL-licensed `attestor-core`, the witness you run below. If you
+> serve this attestor to other dApps, the AGPL applies to that service. Read
+> the [package license](../README.md#license) before you deploy; if AGPL
+> doesn't fit your deployment, get a commercial license from Reclaim or use a
+> different attestor kind.
+
 ## Building an instance
 
 An attestor instance is a signing key pair and the public address of the
@@ -26,7 +33,7 @@ Serve `attestor.attest(input)` to dApps over the transport you choose;
 `@txpipe/thoth-attestor` with the dApps that pin you.
 
 The instance takes no registry slot and no slot counts, so one instance
-serves any dApp ([why](https://github.com/txpipe-shop/thoth/tree/main/packages/attestor#design-decisions)).
+serves any dApp ([why](https://github.com/txpipe/thoth/tree/main/packages/attestor#design-decisions)).
 Each claim proposal carries the slot counts of the contract it is for, up to
 your [input limits](#input-limits).
 
@@ -84,7 +91,9 @@ before signing:
    the values the witness disclosed.
 3. `assertEvidenceMatchesPolicy(verified, policy)` refuses a signed url, body,
    `geoLocation` or `proxySessionId` that carries a `{{param}}` template, and a
-   signed URL that contains `*` or whose host parses to one (see
+   signed URL that contains `*` or whose host parses to one, contains `#` or
+   more than one `?`, has a brace in its path, or spells its query differently
+   from URL parsing (see
    [Building the request](dapp-integration.md#building-the-request)), checks
    the attested URL against the host allowlist, checks the signed request body
    against the policy's required [body policy](dapp-integration.md#body-policy),
@@ -117,11 +126,13 @@ you certify a reading the evidence does not support.
 ## Running a Reclaim witness
 
 Self-host a witness from the
-[`attestor-core`](https://github.com/reclaimprotocol/attestor-core) repo:
+[`attestor-core`](https://github.com/reclaimprotocol/attestor-core) repo, at
+the commit `@txpipe/thoth-zk-tls` pins:
 
 ```bash
-git clone --depth 1 https://github.com/reclaimprotocol/attestor-core
+git clone --filter=blob:none https://github.com/reclaimprotocol/attestor-core
 cd attestor-core
+git checkout --detach 9ad33453b8cb94302085f119d50be4206f95b438
 npm install --ignore-scripts --include=dev
 npm rebuild re2 --ignore-scripts=false
 node -e "require('re2')" &&
@@ -130,6 +141,8 @@ node -e "require('re2')" &&
 
 The witness listens on `ws://localhost:8001/ws`.
 
+- The commit is the source of the attestor-core release `@txpipe/thoth-zk-tls`
+  depends on. Upstream has no release tags, so the pin is a commit.
 - The witness needs the native `re2` module. It compiles your policy's regexes
   with `re2`. If `re2` doesn't load, it falls back to JavaScript `RegExp` and
   only logs a `Failed to load RE2` warning. The `require('re2')` check before
@@ -151,19 +164,22 @@ The witness listens on `ws://localhost:8001/ws`.
   at a reverse proxy.
 
 For two witnesses at once, run `npm run witnesses --workspace=packages/zk-tls`.
-It runs `scripts/start-witnesses.sh`, which clones `attestor-core` at a pinned
-commit: `f451eb3`, the source of the 5.1.6 release `@txpipe/thoth-zk-tls` depends on.
-The script installs the clone as above and starts two witnesses on ports 8001
-and 8002. It stops with an error if `re2` doesn't load or a port is already in
-use. It also stops if a witness logs `Failed to load RE2` or exits. Once both
-witnesses answer, it prints each one's address. `WITNESS_REF`,
+It runs `scripts/start-witnesses.sh`, which clones `attestor-core` at the same
+commit. The script installs the clone as above, and installs it again when
+the commit changes, so a new pin never runs on the old dependencies. It starts
+two witnesses on ports 8001 and 8002. It stops with an error if `re2` doesn't
+load or a port is already in use. It also stops if a witness logs
+`Failed to load RE2` or exits. Once both witnesses answer, it prints each
+one's address. `WITNESS_REF`,
 `WITNESS_CLONE_DIR`, `WITNESS_PORT_A`/`B` and `WITNESS_KEY_A`/`B` override the
 defaults. Ctrl-C stops both witnesses.
 
 The npm package ships no witness server, so the script pins a commit by hand.
 When Dependabot bumps `@reclaimprotocol/attestor-core`, `witness-pin.test.ts`
 fails until you set `PINNED_VERSION` and `PINNED_REF` in the script to the
-matching release and run the live check against it.
+matching release. `PINNED_REF` must be a full 40-character commit that no
+earlier release used. Run the live check against it, then record the commit in
+the test's `VERIFIED_PINS` and in the manual setup above.
 
 ## Witness agreement and upgrades
 

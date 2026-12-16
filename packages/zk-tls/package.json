@@ -1,10 +1,10 @@
 {
   "name": "@txpipe/thoth-zk-tls",
-  "version": "0.0.0",
+  "version": "0.2.0",
   "description": "zkFetch attestor kind for the Thoth N-of-M attestation system.",
   "type": "module",
   "license": "AGPL-3.0-only",
-  "author": "TxPipe-Shop",
+  "author": "TxPipe",
   "keywords": [
     "thoth",
     "midnight",
@@ -14,13 +14,13 @@
     "zkfetch",
     "reclaim"
   ],
-  "homepage": "https://github.com/txpipe-shop/thoth#readme",
+  "homepage": "https://github.com/txpipe/thoth#readme",
   "bugs": {
-    "url": "https://github.com/txpipe-shop/thoth/issues"
+    "url": "https://github.com/txpipe/thoth/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/txpipe-shop/thoth.git",
+    "url": "https://github.com/txpipe/thoth.git",
     "directory": "packages/zk-tls"
   },
   "engines": {
@@ -58,27 +58,28 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "types": "tsc --noEmit",
+    "build": "tsc -b",
+    "types": "tsc -b",
     "witnesses": "bash scripts/start-witnesses.sh"
   },
   "dependencies": {
-    "@reclaimprotocol/attestor-core": "5.1.6",
-    "@reclaimprotocol/tls": "0.1.5",
-    "@txpipe/thoth-attestor": "^0.0.0",
-    "@txpipe/thoth-client": "^0.0.0",
-    "@txpipe/thoth-core": "^0.0.0",
-    "re2": "1.27.1"
+    "@reclaimprotocol/attestor-core": "5.2.0",
+    "@reclaimprotocol/tls": "0.2.0",
+    "@txpipe/thoth-attestor": "^0.1.1",
+    "@txpipe/thoth-client": "^0.2.0",
+    "@txpipe/thoth-core": "^0.2.0",
+    "re2": "1.27.2"
   },
   "peerDependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@txpipe/thoth-tlsn": "*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
-    "ws": "^8.23.0",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   }
 }

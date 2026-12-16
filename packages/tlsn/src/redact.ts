@@ -112,7 +112,7 @@ const selectedSlices = (body: string, redaction: TlsnResponseRedaction): ByteRan
     }
     return [start + match.index, start + match.index + match[0].length];
   };
-  if (redaction.jsonPath !== undefined) {
+  if (redaction.jsonPath) {
     let pointers: unknown;
     let tree: ReturnType<typeof parseRangedJson>;
     try {

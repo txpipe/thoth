@@ -3,27 +3,27 @@
   "version": "0.0.0",
   "private": true,
   "workspaces": [
-    "packages/attestor",
-    "packages/cardano",
-    "packages/client",
-    "packages/contracts",
     "packages/core",
+    "packages/attestor",
+    "packages/client",
+    "packages/cardano",
     "packages/tlsn",
-    "packages/zk-tls"
+    "packages/zk-tls",
+    "packages/contracts"
   ],
-  "description": "Private N-of-M attestation for Midnight — a TypeScript monorepo.",
+  "description": "The private oracle SDK for Midnight — a TypeScript monorepo.",
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "compact": "compact compile +0.36.1 packages/contracts/test/mocks/MockAttestation.compact packages/contracts/artifacts/mock_attestation && compact compile +0.36.1 packages/contracts/test/mocks/MockAttestationBytes.compact packages/contracts/artifacts/mock_attestation_bytes && compact compile +0.36.1 packages/contracts/test/mocks/MockAddressHash.compact packages/contracts/artifacts/mock_address_hash",
-    "compact:no-zk": "compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAttestation.compact packages/contracts/artifacts/mock_attestation && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAttestationBytes.compact packages/contracts/artifacts/mock_attestation_bytes && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAddressHash.compact packages/contracts/artifacts/mock_address_hash",
-    "pretest": "npm run compact && npm run build",
+    "compact": "compact compile +0.36.1 packages/contracts/test/mocks/MockAttestation.compact packages/contracts/artifacts/mock_attestation && compact compile +0.36.1 packages/contracts/test/mocks/MockAttestationBytes.compact packages/contracts/artifacts/mock_attestation_bytes && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAttestationLayout.compact packages/contracts/artifacts/mock_attestation_layout && compact compile +0.36.1 packages/contracts/test/mocks/MockAddressHash.compact packages/contracts/artifacts/mock_address_hash && compact compile +0.36.1 packages/contracts/test/mocks/MockRegistryDoubleInit.compact packages/contracts/artifacts/mock_registry_double_init && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockRegistryZeroThreshold.compact packages/contracts/artifacts/mock_registry_zero_threshold",
+    "compact:no-zk": "compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAttestation.compact packages/contracts/artifacts/mock_attestation && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAttestationBytes.compact packages/contracts/artifacts/mock_attestation_bytes && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAttestationLayout.compact packages/contracts/artifacts/mock_attestation_layout && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockAddressHash.compact packages/contracts/artifacts/mock_address_hash && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockRegistryDoubleInit.compact packages/contracts/artifacts/mock_registry_double_init && compact compile +0.36.1 --skip-zk packages/contracts/test/mocks/MockRegistryZeroThreshold.compact packages/contracts/artifacts/mock_registry_zero_threshold",
+    "pretest": "npm run compact:no-zk && npm run build",
     "test": "vitest run",
-    "build": "npm run build --workspace=packages/core && npm run build --workspace=packages/attestor && npm run build --workspace=packages/client && npm run build --workspace=packages/cardano && npm run build --workspaces --if-present",
-    "types": "npm run build --workspace=packages/core && npm run build --workspace=packages/attestor && npm run build --workspace=packages/client && npm run build --workspace=packages/cardano && npm run build --workspace=packages/zk-tls && tsc --noEmit && npm run types --workspaces --if-present",
+    "bench": "npm run bench --workspace=packages/contracts",
+    "build": "tsc -b tsconfig.build.json",
+    "types": "tsc -b tsconfig.build.json packages/contracts tsconfig.json",
     "check": "npm run check:biome && npm run check:compact",
     "check:fix": "npm run check:fix:biome && npm run check:fix:compact",
-    "check:ci": "npm run check:biome && npm run check:compact",
     "check:biome": "biome check .",
     "check:fix:biome": "biome check . --write",
     "check:compact": "compact format -c packages/contracts",
@@ -40,12 +40,20 @@
     "zk"
   ],
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
-    "@changesets/cli": "3.0.3",
+    "@biomejs/biome": "^2.6.10",
+    "@changesets/cli": "3.1.0",
     "@midnight-ntwrk/compact-runtime": "0.21.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "husky": "^9.1.7",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@connectrpc/connect-node": {
+      "undici": "^8.13.1"
+    },
+    "ethers": {
+      "ws": "^8.23.0"
+    }
   }
 }

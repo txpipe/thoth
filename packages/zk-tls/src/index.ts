@@ -290,7 +290,13 @@ export type ZkFetchBodyPolicy = 'ignored' | 'non-empty' | { readonly sha256: Uin
 export interface ZkFetchPolicy {
   /**
    * Hosts the attested URL may target: exact, or any subdomain of one. An
-   * entry is a host, or `host:port` to allow that port instead of 443.
+   * entry is a canonical WHATWG `URL` host, or `host:port` to allow that port
+   * instead of 443. ASCII case, one trailing dot and an explicit `:443` are
+   * normalized; any other spelling `URL` would rewrite (Unicode
+   * internationalized names, non-canonical IPv6 literals, leading zeros in a
+   * port, alternate IPv4 notations, percent-escapes, fullwidth characters or
+   * ignored code points) is refused, and the error names the canonical spelling
+   * to write. A `%` or `*` is refused.
    */
   allowedHosts: readonly string[];
   slots: readonly ZkFetchSlot[];
@@ -328,26 +334,111 @@ const refineRe2 = (regex: string, context: z.RefinementCtx, path: string[]): voi
 const sha256 = (data: string): Uint8Array =>
   new Uint8Array(createHash('sha256').update(data, 'utf-8').digest());
 
-// A host, or a bracketed IPv6 literal, then an optional port.
-const HOST_ENTRY = /^(\[[0-9a-f:.]+\]|[^\s:/?#@[\]\\]+)(?::(\d{1,5}))?$/;
+/** Whether `text` carries a C0 control, space, or DEL. */
+const hasControlOrSpace = (text: string): boolean => {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Whether every code unit of `text` is ASCII. */
+const isAscii = (text: string): boolean => {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) >= 0x80) {
+      return false;
+    }
+  }
+  return true;
+};
+
+/** Drop at most one trailing dot, matching DNS root-dot notation without hiding `..`. */
+const stripTrailingDot = (host: string): string => (host.endsWith('.') ? host.slice(0, -1) : host);
+
+/** Whether `entry` carries a URL delimiter outside `host[:port]`. */
+const hasUrlDelimiter = (entry: string): boolean =>
+  entry.includes('/') ||
+  entry.includes('\\') ||
+  entry.includes('?') ||
+  entry.includes('#') ||
+  entry.includes('@');
 
 /**
- * The canonical form of an `allowedHosts` entry, or `undefined` if it names no
- * host or a port outside 1–65535. Lowercases, drops trailing dots, and drops
- * port 443, so `API.example.com.:443` is `api.example.com`. The attested host
- * is compared in the same form, so an entry without a port admits only 443.
+ * The canonical form of an `allowedHosts` entry and, when WHATWG `URL` parses
+ * the entry to a different canonical host, the spelling to write instead.
  */
-const canonicalHostEntry = (entry: string): string | undefined => {
-  const match = HOST_ENTRY.exec(entry.toLowerCase());
-  const name = match?.[1]?.replace(/\.+$/, '');
-  if (match === null || !name) {
+const hostEntryOf = (entry: string): { canonical?: string; suggestion?: string } => {
+  if (entry === '' || hasControlOrSpace(entry) || hasUrlDelimiter(entry) || entry.endsWith(':')) {
+    return {};
+  }
+  const url = URL.parse(`https://${entry}`);
+  if (
+    url === null ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.port === '0' ||
+    url.hostname.includes('*') ||
+    url.hostname.includes('%')
+  ) {
+    return {};
+  }
+  const canonicalHost = stripTrailingDot(url.hostname);
+  if (canonicalHost === '' || canonicalHost.startsWith('.') || canonicalHost.endsWith('.')) {
+    return {};
+  }
+  const canonical = url.port === '' ? canonicalHost : `${canonicalHost}:${url.port}`;
+
+  // Pure ASCII check runs before `toLowerCase()` so non-ASCII characters like
+  // U+212A (Kelvin sign) never fold into ASCII and bypass the equality check.
+  if (isAscii(entry) && !entry.includes('%') && !entry.includes('*')) {
+    const lower = entry.toLowerCase();
+    const colon = lower.startsWith('[')
+      ? lower.indexOf(']:') >= 0
+        ? lower.indexOf(']:') + 1
+        : -1
+      : lower.indexOf(':');
+    const rawHost = colon === -1 ? lower : lower.slice(0, colon);
+    const rawPort = colon === -1 ? '' : lower.slice(colon + 1);
+    const normalizedHost = rawHost.startsWith('[') ? rawHost : stripTrailingDot(rawHost);
+    const normalized =
+      rawPort === '' || rawPort === '443' ? normalizedHost : `${normalizedHost}:${rawPort}`;
+    if (normalized === canonical) {
+      return { canonical };
+    }
+  }
+  return { suggestion: canonical };
+};
+
+/**
+ * The canonical form of an `allowedHosts` entry, or `undefined` when it is not
+ * already in canonical WHATWG `URL` host form (up to ASCII case, a single
+ * trailing dot and an explicit `:443`) or its port is outside 1–65535.
+ *
+ * The canonical form is lowercased ASCII (punycode for internationalized names,
+ * shortened IPv6 literals, dotted-quad IPv4), with no trailing dot and port
+ * 443 dropped. A `%` or `*` is never admitted. Never throws.
+ */
+const canonicalHostEntry = (entry: string): string | undefined => hostEntryOf(entry).canonical;
+
+/** The schema error for an `allowedHosts` entry, or `undefined` when it is admitted. */
+const hostEntryIssue = (entry: string, maxLength: number): string | undefined => {
+  const { canonical, suggestion } = hostEntryOf(entry);
+  if (canonical !== undefined) {
     return undefined;
   }
-  const port = match[2] === undefined ? 443 : Number(match[2]);
-  if (port < 1 || port > 65535) {
-    return undefined;
+  if (suggestion !== undefined && suggestion.length <= maxLength) {
+    return `an allowedHosts entry must be written as '${suggestion}', not '${entry}'`;
   }
-  return port === 443 ? name : `${name}:${port}`;
+  return (
+    'an allowedHosts entry must be a canonical WHATWG host, optionally with :port, ' +
+    'and without a wildcard, percent escape or control character'
+  );
 };
 
 /** The empty body's hash, which a `{ sha256 }` policy pin refuses. */
@@ -362,8 +453,14 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
         z
           .string()
           .max(limits.hostLength)
-          .refine((entry) => canonicalHostEntry(entry) !== undefined, {
-            message: 'an allowedHosts entry must be a non-empty host, optionally with :port',
+          .superRefine((entry, context) => {
+            if (entry.length > limits.hostLength) {
+              return;
+            }
+            const message = hostEntryIssue(entry, limits.hostLength);
+            if (message !== undefined) {
+              context.addIssue({ code: 'custom', message });
+            }
           }),
       )
       .min(1)
@@ -429,8 +526,16 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
             xPath: ruleText.refine(noTemplate, TEMPLATE_ERROR).optional(),
           })
           .superRefine((redaction, context) => {
+            // Reclaim reads an empty rule text as absent, and refuses a
+            // redaction with none on every prove.
+            if (!redaction.regex && !redaction.jsonPath && !redaction.xPath) {
+              context.addIssue({
+                code: 'custom',
+                message: 'a redaction needs a non-empty regex, jsonPath or xPath',
+              });
+            }
             // Reclaim compiles a redaction regex only when it is non-empty.
-            if (redaction.regex !== undefined && redaction.regex !== '') {
+            if (redaction.regex) {
               refineRe2(redaction.regex, context, ['regex']);
             }
           }),
@@ -482,15 +587,19 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
  * Runtime validator for {@link ZkFetchPolicy}.
  *
  * Rule entries are strict, so Reclaim's `invert` and `hash` are refused, and
- * rule texts cannot carry `{{param}}` templates. Every `regex` match and
- * redaction regex must compile under RE2, the engine the prover and the
- * witnesses run it with (the dApp guide's "Regex engine"); parsing throws if the
- * native `re2` module does not load. Every slot `name` must be declared as a
- * named group by a `regex` match, so the slot has a disclosed value to read; a
- * `contains` match and a redaction regex declare no groups. `bodyPolicy` is
- * required; a pin is 32 bytes and not the empty body's hash. Every
- * `allowedHosts` entry is a non-empty host with an optional port in 1–65535.
- * `claimVersion` is 0–255, the claim's `Uint<8>` range.
+ * rule texts cannot carry `{{param}}` templates. A redaction needs a non-empty
+ * `regex`, `jsonPath` or `xPath`. Every `regex` match and redaction regex must
+ * compile under RE2, the engine the prover and the witnesses run it with (the
+ * dApp guide's "Regex engine"); parsing throws if the native `re2` module does
+ * not load. Every slot `name` must be declared as a named group by a `regex`
+ * match, so the slot has a disclosed value to read; a `contains` match and a
+ * redaction regex declare no groups. `bodyPolicy` is required; a pin is 32
+ * bytes and not the empty body's hash. Every `allowedHosts` entry must already
+ * be in canonical WHATWG host form (up to ASCII case, one trailing dot and
+ * explicit `:443`), with an optional port in 1–65535; any other spelling `URL`
+ * would rewrite is refused and the error names the canonical spelling.
+ * `claimVersion` is 0–255,
+ * the claim's `Uint<8>` range.
  * It caps no size; an attestor parses with its own {@link ZkFetchLimits}.
  */
 export const zkFetchPolicySchema = policySchemaWithin(UNCAPPED);
@@ -558,8 +667,8 @@ const normalizedRulesOf = (rules: {
 
 /**
  * Parse a policy into the form every hash and check reads: defaults filled,
- * hosts in canonical form (lowercased, no trailing dot, no port 443),
- * deduplicated and sorted, slots sorted by index, the
+ * hosts in canonical WHATWG host form (lowercased ASCII, no trailing dot, no
+ * port 443), deduplicated and sorted, slots sorted by index, the
  * disclosure rules canonicalized, and `bodyPolicy` carried through.
  *
  * @throws if the policy fails {@link zkFetchPolicySchema}.
@@ -1079,7 +1188,7 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
   holder: Uint8Array;
   /** The contract's `#V`. */
   valueSlots: V;
-  /** Half the contract's `#B`: each byte value takes two halves. Defaults to `0`. */
+  /** The contract's `#W`. Defaults to `0`. */
   byteSlots?: W;
   /** Unix seconds. */
   windowStart: bigint;
@@ -1129,17 +1238,19 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
 
 /**
  * Check evidence against the policy: the signed request carries no
- * `{{param}}` template or URL `*`, the attested URL is HTTPS on an allowed
- * host, the signed request body carries no `*` and satisfies the policy's body
- * mode, the signed disclosure rules equal the policy's canonical form, and
- * every required slot is certifiable. `responseText` is not witness-signed and
- * takes no part.
+ * `{{param}}` template, and its URL no `*`, `#`, second `?` or path brace and
+ * spells its query as URL parsing does; the attested URL is HTTPS on
+ * an allowed host, the signed request body carries no `*` and satisfies the
+ * policy's body mode, the signed disclosure rules equal the policy's canonical
+ * form, and every required slot is certifiable.
+ * `responseText` is not witness-signed and takes no part.
  *
  * The policy is parsed with {@link zkFetchPolicySchema} first, so a missing
  * `bodyPolicy` or the empty body's pin fails here rather than later.
  *
  * @returns the attested host in canonical form: lowercased, without a
- *   trailing dot, with its port unless it is 443.
+ *   trailing dot, internationalized labels as punycode, an IPv6 literal
+ *   shortened, with its port unless it is 443.
  * @throws on the first failed check.
  */
 export const assertEvidenceMatchesPolicy = (
@@ -1166,11 +1277,35 @@ export const assertEvidenceMatchesPolicy = (
   if (signedUrlText.includes('*')) {
     throw new Error('the signed request url cannot contain *');
   }
+  // Reclaim checks the sent query against the text between the signed URL's first and second
+  // `?`, keeping any `#`, while the subject hashes WHATWG's `search`, which runs to the end of the
+  // query and drops the fragment. A second `?` or a `#` makes the two differ, so the subject would
+  // bind bytes never sent or miss bytes sent. `%3F` and `%23` stay literal on both sides.
+  if (signedUrlText.includes('#')) {
+    throw new Error('the signed request url cannot contain #');
+  }
+  if (signedUrlText.indexOf('?') !== signedUrlText.lastIndexOf('?')) {
+    throw new Error('the signed request url cannot contain more than one ?');
+  }
   const url = new URL(parameters.url);
   // Host parsing decodes `%2A` and maps a full-width `＊` to `*`, and Reclaim compares the Host
   // header as text, so a `*` the raw check above misses still reaches the witness here.
   if (url.host.includes('*')) {
     throw new Error('the signed request url cannot contain *');
+  }
+  // Reclaim checks the sent request target against the parsed path with `%7B`/`%7D` decoded to
+  // braces, then the raw query text, while the subject hashes the parsed path and query. The
+  // parsed query is percent-encoded and drops control characters, so where it differs from the raw
+  // text, or a brace is decoded, the subject would bind bytes never sent or miss bytes sent.
+  if (/%7B|%7D/.test(url.pathname)) {
+    throw new Error('the signed request url path cannot contain { or }; write %7b or %7d');
+  }
+  const rawQuery = parameters.url.includes('?') ? (parameters.url.split('?')[1] ?? '') : '';
+  const witnessQuery = rawQuery === '' ? '' : `?${rawQuery}`;
+  if (witnessQuery !== url.search) {
+    throw new Error(
+      `the signed request url must spell its query as URL parsing does: ${url.search}`,
+    );
   }
   if (url.protocol !== 'https:') {
     throw new Error(`attested url must be https, got ${url.protocol}//`);

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -14,7 +14,10 @@
       "!**/coverage/**/*",
       "!**/dist/**/*",
       "!**/node_modules/**/*",
-      "!.changeset/*.md"
+      "!.changeset/*.md",
+      "!site/src/styles/tokens.css",
+      "!site/src/styles/theme.css",
+      "!site/**/*.astro"
     ]
   },
   "formatter": {
@@ -95,6 +98,19 @@
         "rules": {
           "suspicious": {
             "noConsole": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["site/src/styles/site.css"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          },
+          "style": {
+            "noDescendingSpecificity": "off"
           }
         }
       }

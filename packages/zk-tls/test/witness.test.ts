@@ -12,6 +12,7 @@ import {
   ZK_FETCH_CLAIM_CONTEXT_KEY,
   type ZkFetchEvidence,
   type ZkFetchPolicy,
+  type ZkFetchResponseMatch,
   zkFetchClaimContextDigestOf,
   zkFetchPolicyHashOf,
   zkFetchPolicySchema,
@@ -146,7 +147,9 @@ describe('test-key witness', () => {
       expect(attestation.claim.values.slice(2)).toEqual(Array<bigint>(size - 2).fill(0n));
       expect(attestation.claim.present.slice(2)).toEqual(Array<boolean>(size - 2).fill(false));
       expect(attestation.signature).toBe(`sig:${attestation.message.join(',')}`);
-      expect(attestation.message).toHaveLength(14 + 2 * size);
+      // The message signs the layout: `size` value slots, no byte slots.
+      expect(attestation.message.slice(0, 3)).toEqual([1n, BigInt(size), 0n]);
+      expect(attestation.message).toEqual(claimToMessage(attestation.claim));
     }
   });
 
@@ -180,7 +183,7 @@ describe('test-key witness', () => {
     });
     expect(attestation.claim.present).toEqual([true, true, false]);
     expect(attestation.claim.values).toEqual([0n, 8n, 0n]);
-    expect(attestation.message.slice(13)).toEqual([0n, 1n, 1n, 0n, 0n, 8n, 0n]);
+    expect(attestation.message).toEqual(claimToMessage(attestation.claim));
     expect(attestation.signature).toBe(`sig:${attestation.message.join(',')}`);
   });
 
@@ -425,8 +428,14 @@ describe('test-key witness', () => {
   });
 
   it('accepts evidence whose disclosure rules are spelled differently', async () => {
-    const distance = { type: 'regex', value: '"distance":\\s*(?<distance>[\\d.]+)' };
-    const movingTime = { type: 'regex', value: '"moving_time":\\s*(?<movingTime>\\d+)' };
+    const distance: ZkFetchResponseMatch = {
+      type: 'regex',
+      value: '"distance":\\s*(?<distance>[\\d.]+)',
+    };
+    const movingTime: ZkFetchResponseMatch = {
+      type: 'regex',
+      value: '"moving_time":\\s*(?<movingTime>\\d+)',
+    };
     const activePolicy: ZkFetchPolicy = {
       allowedHosts: ['api.example.com'],
       slots: [{ slot: 0, name: 'distance', parse: 'float' }],
@@ -595,6 +604,62 @@ describe('test-key witness', () => {
 
   it('accepts a signed URL that spells a literal * as %2A', async () => {
     const url = 'https://api.example.com/users/%2A/stats';
+    const evidence = await observe(alice, { parameters: { ...PARAMETERS, url } });
+    expect(assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy)).toBe(
+      'api.example.com',
+    );
+    await expect(attestWith(aliceAttestor, evidence)).resolves.toBeDefined();
+  });
+
+  // Reclaim splits the signed URL on `?` without stripping `#`, while WHATWG URL parsing drops
+  // the fragment, so a `#` leaves bytes sent on the wire unbound by the subject.
+  it.each([
+    'https://api.example.com/x?a=1#f',
+    'https://api.example.com/x#f?b',
+    'https://api.example.com/x#',
+    'https://api.example.com/x?a=1\t#f',
+    'https://api.example.com/x\n#f',
+    'https://api.example.com/x\r#f',
+  ])('refuses a signed request URL containing #, case %#', async (url) => {
+    const evidence = await observe(alice, { parameters: { ...PARAMETERS, url } });
+    // The client runs this same check before contacting an attestor.
+    expect(() => assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy)).toThrow(
+      /the signed request url cannot contain #/,
+    );
+    const sign = vi.spyOn(aliceAttestor.signer, 'sign');
+    await expect(attestWith(aliceAttestor, evidence)).rejects.toThrow(
+      /the signed request url cannot contain #/,
+    );
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  // Reclaim keeps only the segment between the first and second `?`, while WHATWG `url.search`
+  // keeps every later `?`, so anything from the second `?` onward is hashed without being sent.
+  it.each([
+    'https://api.example.com/x?a=1?b=2',
+    'https://api.example.com/x??b',
+    'https://api.example.com/x?a=1?',
+    'https://api.example.com/x?a=1?\nb=2',
+    'https://api.example.com/x?a=1\t?b=2',
+    'https://api.example.com/x?a=1\r?b=2',
+  ])('refuses a signed request URL containing more than one ?, case %#', async (url) => {
+    const evidence = await observe(alice, { parameters: { ...PARAMETERS, url } });
+    // The client runs this same check before contacting an attestor.
+    expect(() => assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy)).toThrow(
+      /the signed request url cannot contain more than one \?/,
+    );
+    const sign = vi.spyOn(aliceAttestor.signer, 'sign');
+    await expect(attestWith(aliceAttestor, evidence)).rejects.toThrow(
+      /the signed request url cannot contain more than one \?/,
+    );
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'https://api.example.com/x?a=1%3Fb',
+    'https://api.example.com/x%23y',
+    'https://api.example.com/x?a=1%23f',
+  ])('accepts a signed URL that spells a literal ? or # as %3F or %23, case %#', async (url) => {
     const evidence = await observe(alice, { parameters: { ...PARAMETERS, url } });
     expect(assertEvidenceMatchesPolicy(parsedEvidenceView(evidence), policy)).toBe(
       'api.example.com',

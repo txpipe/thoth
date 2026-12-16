@@ -6,9 +6,8 @@ import {
   createCircuitContext,
   createConstructorContext,
   dummyContractAddress,
-  type Effects,
   type JubjubPoint,
-  type JubjubSchnorrSignature,
+  type ProofData,
   type StateValue,
 } from '@midnight-ntwrk/compact-runtime';
 import {
@@ -23,6 +22,12 @@ import {
   type Ledger as BytesLedger,
   ledger as bytesLedger,
 } from '../../artifacts/mock_attestation_bytes/contract/index.js';
+import {
+  type L_Claim,
+  Contract as LayoutContract,
+  type Ledger as LayoutLedger,
+  ledger as layoutLedger,
+} from '../../artifacts/mock_attestation_layout/contract/index.js';
 import type { PrivateState } from './private-state.js';
 import { type DeploySeals, makeWitnesses } from './witnesses.js';
 
@@ -47,21 +52,12 @@ type ContractLike<PS> = {
  * @param options — how to construct the artifact's contract and read its ledger.
  * @returns a class whose `create` deploys the mock and whose `call` runs circuits.
  */
-const makeSimClass = <PS extends { signatures: JubjubSchnorrSignature[] }, L>(options: {
-  newContract: (
-    privateState: PS,
-    registryKeys: JubjubPoint[],
-    seals: DeploySeals,
-  ) => ContractLike<PS>;
+const makeSimClass = <PS, L>(options: {
+  newContract: (registryKeys: JubjubPoint[], seals: DeploySeals) => ContractLike<PS>;
   ledgerOf: (state: SimState) => L;
 }) => {
   const { newContract, ledgerOf } = options;
   return class MockSim {
-    // Internal simulator bookkeeping (kept public so the factory's class type
-    // can be exported; tests should use effects()/lastSignatures()).
-    lastEffects: Effects | null = null;
-    lastSigs: JubjubSchnorrSignature[] | null = null;
-
     // Block-time override (seconds). Leave null to use the runtime default;
     // set it (e.g. to the claim window ± offsets) to test the window checks.
     now: number | null = null;
@@ -81,12 +77,37 @@ const makeSimClass = <PS extends { signatures: JubjubSchnorrSignature[] }, L>(op
       registryKeys: JubjubPoint[],
       seals: DeploySeals = {},
     ): Promise<MockSim> {
-      const contract = newContract(privateState, registryKeys, seals);
+      const contract = newContract(registryKeys, seals);
       const deploy = await contract.initialState(createConstructorContext(privateState, COIN_PK));
       return new MockSim(contract, deploy.currentContractState.data);
     }
 
     async call(name: string, ps: PS, ...args: unknown[]): Promise<unknown> {
+      return (await this.run(name, ps, args)).result;
+    }
+
+    /**
+     * Run a circuit like `call` and return the proof inputs a proof server needs for it.
+     *
+     * @throws {Error} when the circuit fails or the runtime recorded no proof data for it.
+     */
+    async callForProof(name: string, ps: PS, ...args: unknown[]): Promise<ProofData> {
+      const res = await this.run(name, ps, args);
+      // The trace is in completion order, so the root circuit's call is the last one.
+      const proofData = res.context.callProofDataTrace.at(-1);
+      if (!proofData) {
+        throw new Error(`${name}: the runtime recorded no proof data`);
+      }
+      return proofData;
+    }
+
+    /**
+     * Run a circuit, advance the ledger state, and return the runtime's full results. It stays
+     * public because a generated class cannot have private members in its exported type.
+     *
+     * @throws {Error} when the mock has no circuit of that name, or the circuit fails.
+     */
+    async run(name: string, ps: PS, args: unknown[]): Promise<CircuitResults<PS, unknown>> {
       const ctx = createCircuitContext({
         circuitId: name,
         contractAddress: ADDR,
@@ -106,23 +127,7 @@ const makeSimClass = <PS extends { signatures: JubjubSchnorrSignature[] }, L>(op
       }
       const res = await circuit(ctx, ...args);
       this.state = res.context.callContext.currentQueryContext.state;
-      this.lastEffects = res.context.callContext.currentQueryContext.effects;
-      this.lastSigs = ps.signatures;
-      return res.result;
-    }
-
-    effects(): Effects {
-      if (!this.lastEffects) {
-        throw new Error('no circuit call executed yet');
-      }
-      return this.lastEffects;
-    }
-
-    lastSignatures(): JubjubSchnorrSignature[] {
-      if (!this.lastSigs) {
-        throw new Error('no circuit call executed yet');
-      }
-      return this.lastSigs;
+      return res;
     }
 
     ledgerView(): L {
@@ -133,7 +138,7 @@ const makeSimClass = <PS extends { signatures: JubjubSchnorrSignature[] }, L>(op
 
 /** Simulator for the numeric-only mock (`MockAttestation.compact`). */
 export const MockAttestationSim = makeSimClass<PrivateState<A_Claim>, MockLedger>({
-  newContract: (_privateState, registryKeys, seals) =>
+  newContract: (registryKeys, seals) =>
     new MockContract<PrivateState<A_Claim>>(makeWitnesses<A_Claim>(registryKeys, seals)),
   ledgerOf: mockLedger,
 });
@@ -141,8 +146,16 @@ export type MockAttestationSim = InstanceType<typeof MockAttestationSim>;
 
 /** Simulator for the byte-slot mock (`MockAttestationBytes.compact`). */
 export const MockAttestationBytesSim = makeSimClass<PrivateState<B_Claim>, BytesLedger>({
-  newContract: (_privateState, registryKeys, seals) =>
+  newContract: (registryKeys, seals) =>
     new BytesContract<PrivateState<B_Claim>>(makeWitnesses<B_Claim>(registryKeys, seals)),
   ledgerOf: bytesLedger,
 });
 export type MockAttestationBytesSim = InstanceType<typeof MockAttestationBytesSim>;
+
+/** Simulator for the layout mock (`MockAttestationLayout.compact`). */
+export const MockAttestationLayoutSim = makeSimClass<PrivateState<L_Claim>, LayoutLedger>({
+  newContract: (registryKeys, seals) =>
+    new LayoutContract<PrivateState<L_Claim>>(makeWitnesses<L_Claim>(registryKeys, seals)),
+  ledgerOf: layoutLedger,
+});
+export type MockAttestationLayoutSim = InstanceType<typeof MockAttestationLayoutSim>;

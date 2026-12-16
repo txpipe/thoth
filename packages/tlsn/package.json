@@ -5,7 +5,7 @@
   "description": "TLSNotary (tlsn@1) attestor kind for the Thoth N-of-M attestation system.",
   "type": "module",
   "license": "Apache-2.0",
-  "author": "TxPipe-Shop",
+  "author": "TxPipe",
   "keywords": [
     "thoth",
     "midnight",
@@ -15,13 +15,13 @@
     "tlsnotary",
     "zktls"
   ],
-  "homepage": "https://github.com/txpipe-shop/thoth#readme",
+  "homepage": "https://github.com/txpipe/thoth#readme",
   "bugs": {
-    "url": "https://github.com/txpipe-shop/thoth/issues"
+    "url": "https://github.com/txpipe/thoth/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/txpipe-shop/thoth.git",
+    "url": "https://github.com/txpipe/thoth.git",
     "directory": "packages/tlsn"
   },
   "engines": {
@@ -66,24 +66,24 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "types": "tsc --noEmit",
+    "build": "tsc -b",
+    "types": "tsc -b",
     "build:native": "cargo build --release --manifest-path native/Cargo.toml"
   },
   "dependencies": {
-    "@txpipe/thoth-attestor": "^0.0.0",
-    "@txpipe/thoth-client": "^0.0.0",
-    "@txpipe/thoth-core": "^0.0.0",
+    "@txpipe/thoth-attestor": "^0.1.1",
+    "@txpipe/thoth-client": "^0.2.0",
+    "@txpipe/thoth-core": "^0.2.0",
     "jsonpath-plus": "^10.4.0",
-    "re2": "1.27.1"
+    "re2": "1.27.2"
   },
   "peerDependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "zod": "^4.6.7"
   }
 }

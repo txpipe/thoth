@@ -81,7 +81,11 @@ export type TlsnBodyPolicy = 'ignored' | 'non-empty' | { readonly sha256: Uint8A
  * meaning, so one policy object serves either kind.
  */
 export interface TlsnPolicy {
-  /** Hosts the request may target: exact, or any subdomain of one. No ports. */
+  /**
+   * Hosts the request may target: exact, or any subdomain of one. An entry is a
+   * canonical WHATWG `URL` host without a port; ASCII case and one trailing dot
+   * are normalized, and any other spelling `URL` would rewrite is refused.
+   */
   allowedHosts: readonly string[];
   slots: readonly TlsnSlot[];
   /** The response patterns the attestor applies to the redacted response. */
@@ -106,11 +110,98 @@ export interface TlsnNotaryKey {
   key: string;
 }
 
-/** A DNS name in canonical form: lowercased, without a trailing dot. */
-const canonicalHost = (host: string): string => host.toLowerCase().replace(/\.+$/, '');
+/** Whether `text` carries a C0 control, space, or DEL. */
+const hasControlOrSpace = (text: string): boolean => {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Whether every code unit of `text` is ASCII. */
+const isAscii = (text: string): boolean => {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) >= 0x80) {
+      return false;
+    }
+  }
+  return true;
+};
+
+/** Drop at most one trailing dot, matching DNS root-dot notation without hiding `..`. */
+const stripTrailingDot = (host: string): string => (host.endsWith('.') ? host.slice(0, -1) : host);
+
+/** Whether `entry` carries a URL delimiter outside a host. */
+const hasUrlDelimiter = (entry: string): boolean =>
+  entry.includes('/') ||
+  entry.includes('\\') ||
+  entry.includes('?') ||
+  entry.includes('#') ||
+  entry.includes('@');
 
 const DNS_NAME =
   /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
+
+/**
+ * The canonical WHATWG host form of an `allowedHosts` entry (no port), or a
+ * suggested canonical spelling when `URL` would rewrite the entry.
+ */
+const hostEntryOf = (
+  entry: string,
+): { canonical?: string; suggestion?: string; hasPort?: true } => {
+  if (entry === '' || hasControlOrSpace(entry) || hasUrlDelimiter(entry) || entry.endsWith(':')) {
+    return {};
+  }
+  if (entry.includes(':')) {
+    return { hasPort: true };
+  }
+  const url = URL.parse(`https://${entry}`);
+  if (
+    url === null ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.port !== '' ||
+    url.hostname.includes('*') ||
+    url.hostname.includes('%')
+  ) {
+    return {};
+  }
+  const canonical = stripTrailingDot(url.hostname);
+  if (canonical === '' || !DNS_NAME.test(canonical)) {
+    return {};
+  }
+  if (isAscii(entry) && !entry.includes('%') && !entry.includes('*')) {
+    const normalized = stripTrailingDot(entry.toLowerCase());
+    if (normalized === canonical) {
+      return { canonical };
+    }
+  }
+  return { suggestion: canonical };
+};
+
+/** The schema error for an `allowedHosts` entry, or `undefined` when it is admitted. */
+const hostEntryIssue = (entry: string, maxLength: number): string | undefined => {
+  const { canonical, suggestion, hasPort } = hostEntryOf(entry);
+  if (canonical !== undefined) {
+    return undefined;
+  }
+  if (hasPort) {
+    return 'an allowedHosts entry must be a host without a port';
+  }
+  if (suggestion !== undefined && suggestion.length <= maxLength) {
+    return `an allowedHosts entry must be written as '${suggestion}', not '${entry}'`;
+  }
+  return 'an allowedHosts entry must be a canonical WHATWG host without a port';
+};
+
+/** A DNS name in canonical form: lowercased, without a single trailing dot. */
+const canonicalHost = (host: string): string => stripTrailingDot(host.toLowerCase());
 
 /** Whether a canonical host is an allowed entry or a subdomain of one. */
 const hostAllowed = (host: string, allowedHosts: readonly string[]): boolean =>
@@ -152,8 +243,14 @@ export const tlsnPolicySchema = z
         z
           .string()
           .max(TLSN_LIMITS.hostLength)
-          .refine((host) => DNS_NAME.test(canonicalHost(host)), {
-            message: 'an allowedHosts entry must be a host without a port',
+          .superRefine((entry, context) => {
+            if (entry.length > TLSN_LIMITS.hostLength) {
+              return;
+            }
+            const message = hostEntryIssue(entry, TLSN_LIMITS.hostLength);
+            if (message !== undefined) {
+              context.addIssue({ code: 'custom', message });
+            }
           }),
       )
       .min(1)
@@ -207,13 +304,13 @@ export const tlsnPolicySchema = z
                 path: ['xPath'],
               });
             }
-            if (redaction.regex === undefined && redaction.jsonPath === undefined) {
+            if (!redaction.regex && !redaction.jsonPath) {
               context.addIssue({
                 code: 'custom',
-                message: 'a redaction needs a jsonPath or a regex',
+                message: 'a redaction needs a non-empty jsonPath or regex',
               });
             }
-            if (redaction.regex !== undefined && redaction.regex !== '') {
+            if (redaction.regex) {
               refineRule(redaction.regex, context, ['regex']);
             }
           }),
@@ -546,6 +643,15 @@ export const observePresentation = (
   if (canonicalHost(request.host) !== serverName) {
     throw new Error(`the request Host ${request.host} is not the attested server ${serverName}`);
   }
+  const requestUrl = `https://${serverName}${request.target}`;
+  const parsedUrl = URL.parse(requestUrl);
+  if (
+    parsedUrl === null ||
+    request.target.includes('#') ||
+    `${parsedUrl.pathname}${parsedUrl.search}` !== request.target
+  ) {
+    throw new Error('the request target is not in canonical URL form');
+  }
   const { bodyPolicy } = normalized;
   if (bodyPolicy === 'ignored' && request.body.length !== 0) {
     throw new Error("the request body must be empty under bodyPolicy: 'ignored'");
@@ -634,7 +740,7 @@ export const deriveTlsnClaim = (options: {
   holder: Uint8Array;
   /** The contract's `#V`. */
   valueSlots: number;
-  /** Half the contract's `#B`: each byte value takes two halves. */
+  /** The contract's `#W`. */
   byteSlots: number;
   /** Unix seconds. */
   windowStart: bigint;

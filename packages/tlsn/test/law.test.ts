@@ -2,7 +2,6 @@
 // redacted response, every check rejects its own mutation, and the policy schema takes
 // the zkFetch policies tlsn@1 can honour.
 
-import type { Claim } from '@txpipe/thoth-core/claim';
 import { claimToMessage } from '@txpipe/thoth-core/claim';
 import { describe, expect, it } from 'vitest';
 import { tlsnAttestor } from '../src/attestor/index.js';
@@ -54,8 +53,13 @@ const attestor = tlsnAttestor({
   verifier: fakeVerifier,
 });
 
+type AttestInput = Parameters<typeof attestor.attest>[0];
+
 /** The honest input for a verifier output: the claim the client would derive and propose. */
-const inputFor = (verified: ReturnType<typeof verifiedJson>, policy: TlsnPolicy = POLICY) => {
+const inputFor = (
+  verified: ReturnType<typeof verifiedJson>,
+  policy: TlsnPolicy = POLICY,
+): AttestInput => {
   const observation = observePresentation(verifiedPresentationSchema.parse(verified), policy);
   const claim = deriveTlsnClaim({
     observation,
@@ -66,7 +70,7 @@ const inputFor = (verified: ReturnType<typeof verifiedJson>, policy: TlsnPolicy 
     byteSlots: 1,
     ...WINDOW,
   });
-  return { policy, evidence: evidenceOf(verified), claim };
+  return { policy, evidence: evidenceOf(verified), claim } as unknown as AttestInput;
 };
 
 const honest = () => inputFor(verifiedJson({ claimContext: contextFor() }));
@@ -127,6 +131,17 @@ describe('tlsn@1 attestor', () => {
     await expect(
       attestor.attest(withEvidence({ claimContext: contextFor(), sent })),
     ).rejects.toThrow(/Host/);
+  });
+
+  it('refuses a non-canonical request target', async () => {
+    const withFragment = request({ target: '/repos/x#frag' });
+    await expect(
+      attestor.attest(withEvidence({ claimContext: contextFor(), sent: withFragment })),
+    ).rejects.toThrow(/canonical URL form/);
+    const withDotDot = request({ target: '/repos/../x' });
+    await expect(
+      attestor.attest(withEvidence({ claimContext: contextFor(), sent: withDotDot })),
+    ).rejects.toThrow(/canonical URL form/);
   });
 
   it('refuses a request that does not open with Host then Connection: close', async () => {
@@ -221,7 +236,7 @@ describe('tlsn@1 attestor', () => {
 
   it('refuses a proposal whose value or salt differs from what it reads', async () => {
     const input = honest();
-    const claim: Claim<number, number> = { ...input.claim, values: [1235n, 18446744073709551615n] };
+    const claim = { ...input.claim, values: [1235n, 18446744073709551615n] };
     await expect(attestor.attest({ ...input, claim })).rejects.toThrow(/does not say/);
     await expect(
       attestor.attest({ ...input, claim: { ...input.claim, salt: new Uint8Array(32) } }),
@@ -244,7 +259,7 @@ describe('tlsn@1 attestor', () => {
     await expect(
       attestor.attest({
         ...honest(),
-        policy: required,
+        policy: required as unknown as AttestInput['policy'],
         evidence: evidenceOf(
           verifiedJson({ claimContext: contextFor({ policy: required }), received, policy }),
         ),
@@ -334,7 +349,10 @@ describe('tlsn@1 policy', () => {
 
   it.each([
     ['an xPath redaction', { responseRedactions: [{ xPath: '//div' }] }, /xPath/],
+    ['an empty redaction', { responseRedactions: [{ regex: '' }] }, /non-empty jsonPath or regex/],
     ['a host with a port', { allowedHosts: ['example.com:8443'] }, /without a port/],
+    ['a host with double trailing dot', { allowedHosts: ['example.com..'] }, /canonical WHATWG/],
+    ['a non-punycode IDN host', { allowedHosts: ['münchen.de'] }, /xn--mnchen-3ya\.de/],
     ['a slot no group names', { slots: [{ slot: 0, name: 'nope', parse: 'int' }] }, /named group/],
     ['a template', { responseMatches: [{ type: 'regex', value: '{{x}}' }] }, /templates/],
     ['an unknown field', { hiddenHeaders: ['authorization'] }, /unrecognized/i],

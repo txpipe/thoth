@@ -1,5 +1,5 @@
-// Reclaim 5.1.6 skips the sent-body comparison for an empty signed body
-// (lib/index.js:7468-7471), so a caller can sign no body and send one. It also
+// Reclaim 5.2.0 skips the sent-body comparison for an empty signed body
+// (lib/index.js:7519-7521), so a caller can sign no body and send one. It also
 // matches a signed `*` against the redaction markers in the transcript path.
 import { randomBytes } from 'node:crypto';
 import {
@@ -24,6 +24,7 @@ import {
   zkFetchSubjectHashOf,
 } from '@txpipe/thoth-zk-tls';
 import { verifyZkFetchProof, zkFetchAttestor } from '@txpipe/thoth-zk-tls/attestor';
+import type { ZkFetchAttestationInput } from '@txpipe/thoth-zk-tls/client';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 /** The app id every claim in this suite is for. */
@@ -147,6 +148,34 @@ const checkStarredReceipt = (): unknown =>
     ctx: PROVIDER_CTX,
   });
 
+/** Build and verify an offline GET receipt pairing a signed URL with a sent request target. */
+const checkGetPathReceipt = (url: string, sentPath: string): unknown => {
+  const request = [
+    `GET ${sentPath} HTTP/1.1`,
+    'Host: httpbin.org',
+    'Connection: close',
+    'Accept-Encoding: identity',
+    '',
+  ].join('\r\n');
+  const pathReceipt = [
+    { sender: 'client', message: strToUint8Array(request) },
+    { sender: 'server', message: strToUint8Array(OFFLINE_RESPONSE) },
+  ] satisfies Transcript<Uint8Array>;
+  return providers.http.assertValidProviderReceipt({
+    clientVersion: CURRENT_ATTESTOR_VERSION,
+    receipt: pathReceipt,
+    params: {
+      url,
+      method: 'GET' as const,
+      body: '',
+      responseMatches: [{ type: 'regex' as const, value: '(?<data>.*)' }],
+      responseRedactions: [],
+    },
+    logger,
+    ctx: PROVIDER_CTX,
+  });
+};
+
 describe('Reclaim receipt check', () => {
   it('accepts a signed empty body when the request carries a body', () => {
     expect(() => checkReceipt('')).not.toThrow();
@@ -170,6 +199,21 @@ describe('Reclaim receipt check', () => {
   // redacted the sent path to, so the client and attestor refuse `*` in a signed URL.
   it('accepts a signed path of redaction markers for a redacted transcript', () => {
     expect(() => checkStarredReceipt()).not.toThrow();
+  });
+
+  // Reclaim reads only `url.split('?')[1]`, so a second `?` is ignored on the wire while
+  // WHATWG `url.search` includes it in the subject, leaving `?b=2` hashed without being sent.
+  it('accepts a signed URL with a second ? against a sent request carrying only the first query', () => {
+    expect(() => checkGetPathReceipt('https://httpbin.org/x?a=1?b=2', '/x?a=1')).not.toThrow();
+  });
+
+  // Reclaim does not strip `#` from `url.split('?')[1]`, while WHATWG drops the fragment from
+  // `url.search`, leaving `#f` (or `?b` after `#f`) sent on the wire without entering the subject.
+  it.each([
+    ['https://httpbin.org/x?a=1#f', '/x?a=1#f'],
+    ['https://httpbin.org/x#f?b', '/x?b'],
+  ])('accepts a signed URL containing # (%s) against the sent target %s', (signedUrl, sentPath) => {
+    expect(() => checkGetPathReceipt(signedUrl, sentPath)).not.toThrow();
   });
 });
 
@@ -299,6 +343,8 @@ describe.skipIf(WITNESS_URL === '')('live witness', () => {
       },
       witnessAddress,
     });
-    await expect(attestor.attest({ policy, evidence, claim: derived })).rejects.toThrow(/body/i);
+    // `attest` takes the schema's input type, whose arrays are mutable.
+    const input = { policy: policy as ZkFetchAttestationInput['policy'], evidence, claim: derived };
+    await expect(attestor.attest(input)).rejects.toThrow(/body/i);
   }, 180_000);
 });

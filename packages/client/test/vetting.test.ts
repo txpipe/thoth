@@ -243,6 +243,105 @@ describe('buildTrustedSet', () => {
     expect(attestorIdsOf(set)).toEqual(['alice', 'bob']);
   });
 
+  it('returns a new array of new members and shares the descriptors', () => {
+    const members = [
+      { attestor, registryIndex: 4 },
+      { attestor: bob, registryIndex: 1 },
+    ];
+    const set = buildTrustedSet({ registrySize: 5, attestors: members });
+
+    expect(set.attestors).not.toBe(members);
+    expect(memberOf(set, 'alice')).not.toBe(members[0]);
+    expect(attestorOf(set, 'alice')).toBe(attestor);
+    expect(attestorOf(set, 'bob')).toBe(bob);
+  });
+
+  it('is not changed by later edits to the input array', () => {
+    const members = [
+      { attestor, registryIndex: 4 },
+      { attestor: bob, registryIndex: 1 },
+    ];
+    const set = buildTrustedSet({ registrySize: 5, attestors: members });
+    const snapshot = [
+      { attestor, registryIndex: 4 },
+      { attestor: bob, registryIndex: 1 },
+    ];
+
+    members.push({ attestor: bob, registryIndex: 4 });
+    expect(set.attestors).toEqual(snapshot);
+    members.reverse();
+    expect(set.attestors).toEqual(snapshot);
+    members.splice(0, 1);
+    expect(set.attestors).toEqual(snapshot);
+  });
+
+  it('is not changed by later edits to the input members', () => {
+    const aliceMember = { attestor, registryIndex: 2 };
+    const bobMember = { attestor: bob, registryIndex: 3 };
+    const set = buildTrustedSet({ registrySize: 5, attestors: [aliceMember, bobMember] });
+
+    bobMember.registryIndex = 0;
+    expect(set.attestors[1]?.registryIndex).toBe(3);
+    expect(set.attestors[0]?.registryIndex).toBe(2);
+  });
+
+  it('copies the values it validated, not a later read of the member', () => {
+    let attestorReads = 0;
+    let slotReads = 0;
+    const member = {
+      get attestor() {
+        return attestorReads++ === 0 ? attestor : bob;
+      },
+      get registryIndex() {
+        return slotReads++ === 0 ? 2 : 7;
+      },
+    };
+    const set = buildTrustedSet({ registrySize: 3, attestors: [member] });
+
+    expect(attestorIdsOf(set)).toEqual(['alice']);
+    expect(memberOf(set, 'alice').registryIndex).toBe(2);
+  });
+
+  it('reads each descriptor id and publicKey once during validation', () => {
+    let idReads = 0;
+    let keyReads = 0;
+    const flaky = {
+      definition: bob.definition,
+      get id() {
+        return idReads++ === 0 ? 'bob' : 'alice';
+      },
+      get publicKey() {
+        return keyReads++ === 0 ? bob.publicKey : attestor.publicKey;
+      },
+    };
+    const set = buildTrustedSet({
+      registrySize: 3,
+      attestors: [
+        { attestor, registryIndex: 0 },
+        { attestor: flaky, registryIndex: 1 },
+      ],
+    });
+
+    expect(idReads).toBe(1);
+    expect(keyReads).toBe(1);
+    expect(set.attestors).toHaveLength(2);
+  });
+
+  it('freezes the set, its array and its members, but not the descriptors', () => {
+    const members = [
+      { attestor, registryIndex: 0 },
+      { attestor: bob, registryIndex: 2 },
+    ];
+    const set = buildTrustedSet({ registrySize: 3, attestors: members });
+
+    expect(Object.isFrozen(set)).toBe(true);
+    expect(Object.isFrozen(set.attestors)).toBe(true);
+    expect(Object.isFrozen(memberOf(set, 'alice'))).toBe(true);
+    expect(Object.isFrozen(memberOf(set, 'bob'))).toBe(true);
+    expect(Object.isFrozen(attestor)).toBe(false);
+    expect(Object.isFrozen(bob)).toBe(false);
+  });
+
   it('bounds slots by the on-chain registry size, not by the set size', () => {
     expect(() =>
       buildTrustedSet({ registrySize: 3, attestors: [{ attestor, registryIndex: 2 }] }),
@@ -258,14 +357,29 @@ describe('buildTrustedSet', () => {
     ).toThrow(expect.objectContaining({ reason: 'registry-index' }));
   });
 
-  it.each([0, -1, 1.5])('rejects the registry size %s', (registrySize) => {
+  it.each([0, -1, 1.5, 65_537])('rejects the registry size %s', (registrySize) => {
     expect(() =>
       buildTrustedSet({ registrySize, attestors: [{ attestor, registryIndex: 0 }] }),
     ).toThrow(expect.objectContaining({ reason: 'registry-size' }));
   });
 
+  it('accepts the largest registry a Uint<16> slot can address', () => {
+    expect(() =>
+      buildTrustedSet({ registrySize: 65_536, attestors: [{ attestor, registryIndex: 65_535 }] }),
+    ).not.toThrow();
+  });
+
   it('rejects an empty set', () => {
     expect(() => buildTrustedSet({ registrySize: 3, attestors: [] })).toThrow(
+      expect.objectContaining({ reason: 'empty' }),
+    );
+  });
+
+  it('rejects an input whose iterator yields no members despite a non-zero length', () => {
+    const emptyIterable = Object.assign([{ attestor, registryIndex: 0 }], {
+      [Symbol.iterator]: function* () {},
+    });
+    expect(() => buildTrustedSet({ registrySize: 3, attestors: emptyIterable })).toThrow(
       expect.objectContaining({ reason: 'empty' }),
     );
   });

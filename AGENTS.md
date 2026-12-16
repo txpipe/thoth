@@ -8,9 +8,10 @@ Agent-facing guide for the Thoth monorepo. Human-oriented docs live in
 Thoth is a private N-of-M attestation system for Midnight. Three layers:
 
 - **Contract layer** — `packages/contracts` (`@txpipe/thoth-contracts`):
-  embeddable Compact modules that verify N-of-M signatures over a flat signed
-  message (`attestation.compact`), count valid signatures against a pinned key
-  vector (`attestor_registry.compact`) with the stdlib `jubjubSchnorrVerify`.
+  embeddable Compact modules that verify N-of-M signatures over a seven-field
+  signed message (`attestation.compact`), checking each of the N signatures
+  against the pinned key of the registry slot it names
+  (`attestor_registry.compact`) with the stdlib `jubjubSchnorrVerify`.
 - **Attestor SDK** — `packages/attestor` + `packages/core`: the types and
   interfaces attestor kinds implement to provide attestation. Kinds verify
   evidence and sign a canonical claim. `packages/client` holds the dApp side
@@ -35,9 +36,10 @@ and CI are listed in [`CONTRIBUTING.md`](CONTRIBUTING.md#commands).
 ## Gotchas
 
 - **Stale `dist/`**: workspaces import each other through their built
-  `dist/`, so a new workspace dependency joins the root build-first chain. See
-  [`CONTRIBUTING.md`](CONTRIBUTING.md#commands) for the chain and the errors a
-  stale `dist/` causes.
+  `dist/`, built incrementally via TypeScript project references (`tsc -b`).
+  See [`CONTRIBUTING.md`](CONTRIBUTING.md#commands) for what a new package
+  needs in `tsconfig.json` and `tsconfig.build.json`, and the errors a stale
+  `dist/` causes.
 
 ## Repository layout
 
@@ -48,7 +50,8 @@ file.
 ## Package invariants
 
 - **One package per directory** under `packages/`. A new package you want
-  built goes into the root `workspaces` array; a directory left out of it is a
+  built goes into the root `workspaces` array, `tsconfig.build.json` and the
+  root `tsconfig.json` `references`; a directory left out of them is a
   placeholder and is not compiled
   ([`CONTRIBUTING.md`](CONTRIBUTING.md#repository-layout)).
 - **`@midnight-ntwrk/compact-runtime` stays pinned to `0.21.0`** in every
@@ -63,11 +66,15 @@ file.
   (`npm run changeset`); internal dependencies between them use a `^` range,
   never `*`, which changesets would publish as is
   ([`CONTRIBUTING.md`](CONTRIBUTING.md#adding-a-changeset)).
-- **`registryIndex` is positional and app-owned.** `attestor_registry.compact`
-  verifies signatures positionally (`signatures[i]` against `keys[i]`). The slot
-  lives only on the client's `TrustedSet` member (`{ attestor, registryIndex }`,
-  bounded by the registry's `registrySize`), never on `Attestor` or
-  `AttestorDescriptor`. Never order signatures by anything other than that slot.
+- **`registryIndex` is app-owned and names each signature.**
+  `attestor_registry.compact` takes exactly N `{ registryIndex, signature }`
+  entries in strictly increasing slot order and checks each signature against
+  `keys[registryIndex]`; the slots are private inputs, so never disclose one or
+  let a ledger operation depend on it. The slot lives only on the client's
+  `TrustedSet` member (`{ attestor, registryIndex }`, bounded by the registry's
+  `registrySize`), never on `Attestor` or `AttestorDescriptor`. Never name or
+  order a signature by anything other than that slot; `slotSignaturesOf` in
+  `@txpipe/thoth-client` builds the entries.
 
 ## Code conventions
 
@@ -83,7 +90,7 @@ file.
   - `noUnusedImports`, `noUnusedVariables`, `useErrorMessage` are errors.
   - 100-column line width, single quotes, semicolons.
 - **Compact**: `pragma language_version >= 0.22`; follow the style in
-  `packages/contracts/*.compact`; module params are uppercase (`<#K, #V, #N, #M>`).
+  `packages/contracts/*.compact`; module params are uppercase (`<#V, #W, #N, #M>`).
   A module header (`attestation.compact`, `attestor_registry.compact`) covers
   purpose, the wire layout (`attestation.compact` only) and the module
   parameters, and skips prose that restates the asserts below it. A top-level
@@ -92,9 +99,11 @@ file.
   change the wire layout freely and keep `version = 1`.
 - **The wire layout is written out in exactly two places**: the
   `attestation.compact` header (canonical, next to `buildMessage`) and the
-  table in `docs/DESIGN.md` (the reader's view). `claimToMessage`, the `#K`
-  doc, `buildMessage`'s doc and `CONTEXT.md` link to them instead of restating
-  it. A layout change edits both places in the same PR.
+  tables in `docs/DESIGN.md` (the reader's view). It covers the message and the
+  nullifier's preimage, the observation identity. `claimToMessage`,
+  `nullifierOf`, `buildMessage`'s doc and `CONTEXT.md` link to them instead of
+  restating it. A layout change edits both places in the same PR. A change to
+  the observation identity is a layout change: it changes what attestors sign.
 - **JSDoc is the API reference** (there is no generated site): it is what
   callers see on hover and in the shipped `.d.ts`. Every export gets a summary
   sentence; interface fields and simple types can stop there. `@throws` on
@@ -116,14 +125,16 @@ Who reads what:
 
 | Doc                                                   | Reader                                              | Contains                                                                                           |
 | ----------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `README.md`                                           | someone evaluating Thoth                            | what it is, status, how it works, which package to use, the demo, roadmap links                    |
+| `README.md`                                           | someone evaluating Thoth                            | what it is, status, how it works, which package to use, roadmap links                              |
 | `packages/*/README.md`                                | a developer using that package (it is the npm page) | the package README template below                                                                  |
 | `docs/kind-author-guide.md`, `packages/zk-tls/docs/*` | a developer building a kind or integrating a dApp   | step-by-step guides                                                                                |
+| `docs/policies/*.md`                                  | someone adapting a real API or UTxO to Thoth        | one source per file: the source, the request, the policy, what it certifies and its limits         |
 | `docs/DESIGN.md`                                      | anyone who wants the architecture                   | overview, the claim and its wire order, flow, out of scope; links the ADRs and never restates them |
 | `docs/adr/`                                           | maintainers                                         | one decision each with its full reasoning; the only place for history and ticket references        |
 | `CONTEXT.md`                                          | everyone                                            | the glossary                                                                                       |
 | `CONTRIBUTING.md`                                     | contributors                                        | dev setup, repo layout, commands                                                                   |
 | `AGENTS.md`                                           | coding agents                                       | the rules agents follow here; links to the docs above for everything else                          |
+| `site/`                                               | someone reading the docs as a website               | the Astro site that renders the allowlisted docs; it holds no copy of them and is not a workspace  |
 | source comments                                       | someone reading the code                            | why: invariants, security reasons, non-obvious constraints                                         |
 
 Voice, for every doc and comment:
@@ -140,6 +151,10 @@ Voice, for every doc and comment:
 - Bold only as the lead-in of a list item; no emphasis mid-sentence.
 - One explanation, one place: explain a concept where it is owned and link to
   it from everywhere else.
+- **Docs stay renderer-agnostic.** Link between docs with repo-relative paths
+  and add no site-only frontmatter. `site/src/lib/docs.ts` is the publish
+  allowlist: a new reader-facing doc joins it in the same PR, and a new file
+  in `docs/policies/` publishes itself.
 
 Package README template, headings in this order (skip a section only if it
 would be empty):
@@ -147,10 +162,10 @@ would be empty):
 1. `# @txpipe/thoth-<name>`, then one sentence saying what it is and who it's
    for.
 2. The status line, identical in every README and the root:
-   > **In development.** Thoth is unaudited and has [known security issues](https://github.com/txpipe-shop/thoth/issues?q=is%3Aissue+is%3Aopen+label%3Asecurity). Don't use it to protect real value. The claim format may still change.
-3. `## Install`: how to install or use it today. A package with an npm name
-   gives it (`@txpipe/thoth-<name>`), plus one line saying whether it is
-   published yet; a private package skips both.
+   > **In development.** Thoth is unaudited and has [known security issues](https://github.com/txpipe/thoth/issues?q=is%3Aissue+is%3Aopen+label%3Asecurity). Don't use it to protect real value. The claim format may still change.
+3. `## Install`: how to install it. A package with an npm name gives the
+   `npm install @txpipe/thoth-<name>` command and its peer dependencies; a
+   private package says how to use it from the repo instead.
 4. `## Usage`: the shortest working example of the main task. For `core`,
    `attestor` and `client` the reader is a kind author, so the example is from
    their side.
@@ -179,10 +194,19 @@ READMEs don't repeat it.
 
 - Contract logic is tested with the simulator via vitest in
   `packages/contracts/test/`. The mock top-level shells
-  (`packages/contracts/test/mocks/MockAttestation.compact` — V=3, K=20, M=3,
-  N=2 — and `MockAttestationBytes.compact` — V=3, B=2, K=24) specialize the
-  modules so tests run against real artifacts. `MockAddressHash.compact` is the
-  compiled oracle for the cardano address hash.
+  (`packages/contracts/test/mocks/MockAttestation.compact` — V=3, W=0, N=2,
+  M=3 — and `MockAttestationBytes.compact` — V=3, W=1, N=2, M=3) specialize
+  the modules so tests run against real artifacts; their `verifyAttestation`
+  takes exactly two signatures, each named by its slot. `MockAttestationLayout.compact`
+  (V=0, W=3) is a layout whose claims can share identity bytes with a V=11,
+  W=0 layout, for the cross-layout test. `MockAddressHash.compact` is the
+  compiled oracle for the cardano address hash. `MockRegistryDoubleInit.compact`
+  calls `initRegistry` twice in its constructor to reach the double-init guard.
+  `MockRegistryZeroThreshold.compact` calls `requireSignatures<0>` to reach the
+  positive-threshold guard.
+- The parity tests draw seeded random claims from
+  `packages/contracts/test/helpers/random-claims.ts`. A failing test names its
+  seed; rerun with `THOTH_SEED=<seed>` to replay it.
 - `packages/contracts/test/helpers/fixtures.ts` builds signed claims with the
   compiled pure circuits — never hand-roll the message encoding; use
   `pureCircuits.message` or `@txpipe/thoth-core/claim`'s `claimToMessage`.
@@ -204,6 +228,11 @@ READMEs don't repeat it.
 - `packages/cardano/test/live.test.ts` is the same kind of check for one real
   UTxO-RPC endpoint; it skips unless `DOLOS_URL` names it. See "Live check" in
   `packages/cardano/docs/dapp-integration.md`.
+- `npm run bench` is the only check that proves: a circuit can pass every
+  simulator test and still fail in the prover. Run it after a circuit change
+  and update the "Proving cost" table in `packages/contracts/README.md` from
+  its output. It needs Docker and stays out of `npm test` and CI; its options
+  are in [`CONTRIBUTING.md`](CONTRIBUTING.md#proving-benchmark).
 - Never skip the `present` mask semantics: `present[i] = true` means slot `i`
   was measured (value may still be `0`).
 
@@ -211,7 +240,7 @@ READMEs don't repeat it.
 
 ### Issue tracker
 
-Issues live in GitHub Issues (txpipe-shop/thoth), via the `gh` CLI. See
+Issues live in GitHub Issues (txpipe/thoth), via the `gh` CLI. See
 `docs/agents/issue-tracker.md`.
 
 ### Triage labels

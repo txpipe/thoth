@@ -1,15 +1,15 @@
 # @txpipe/thoth-tlsn
 
-The tlsn@1 [kind](https://github.com/txpipe-shop/thoth/blob/main/CONTEXT.md#kinds): the zkFetch kind's policy, disclosure rules and client, with a [TLSNotary](https://tlsnotary.org) session as the evidence instead of a Reclaim witness. It is for dApp developers who want a choice of evidence for the same web fact, and for the operators who run its attestors and notaries. It is a prototype.
+The tlsn@1 [kind](https://github.com/txpipe/thoth/blob/main/CONTEXT.md#kinds): the zkFetch kind's policy, disclosure rules and client, with a [TLSNotary](https://tlsnotary.org) session as the evidence instead of a Reclaim witness. It is for dApp developers who want a choice of evidence for the same web fact, and for the operators who run its attestors and notaries. It is a prototype.
 
-> **In development.** Thoth is unaudited and has [known security issues](https://github.com/txpipe-shop/thoth/issues?q=is%3Aissue+is%3Aopen+label%3Asecurity). Don't use it to protect real value. The claim format may still change.
+> **In development.** Thoth is unaudited and has [known security issues](https://github.com/txpipe/thoth/issues?q=is%3Aissue+is%3Aopen+label%3Asecurity). Don't use it to protect real value. The claim format may still change.
 
 ## Install
 
 The package is private and not published. Build it, and its native tool, from a checkout of this repo:
 
 ```bash
-git clone https://github.com/txpipe-shop/thoth && cd thoth
+git clone https://github.com/txpipe/thoth && cd thoth
 npm install && npm run build
 npm run build:native --workspace=packages/tlsn   # needs Rust; builds native/target/release/thoth-tlsn
 ```
@@ -77,7 +77,7 @@ const client = tlsnClient.init({
 
 const { claim, collected, failures } = await client.collect(
   {
-    url: 'https://api.github.com/repos/txpipe-shop/thoth',
+    url: 'https://api.github.com/repos/txpipe/thoth',
     secretHeaders: { Authorization: `Bearer ${token}` },
   },
   {
@@ -95,12 +95,12 @@ const { claim, collected, failures } = await client.collect(
 
 ## Concepts
 
-- [Attestor](https://github.com/txpipe-shop/thoth/blob/main/CONTEXT.md#roles): verifies the presentation, reads the redacted response under the policy, and signs the claim.
-- [Notary](https://github.com/txpipe-shop/thoth/blob/main/CONTEXT.md#roles): runs MPC-TLS with the prover and signs the attestation behind a presentation. It sees no plaintext. Each attestor pins one notary's key.
-- [Presentation](https://github.com/txpipe-shop/thoth/blob/main/CONTEXT.md#roles): the evidence. It carries the notary-signed attestation, the server's identity, and the transcript bytes the prover reveals.
-- [Disclosure rules](https://github.com/txpipe-shop/thoth/blob/main/CONTEXT.md#the-claim): `responseRedactions` choose what the prover reveals; `responseMatches` read the disclosed values from it. They mean what they mean under zkFetch.
-- [Claim context](https://github.com/txpipe-shop/thoth/blob/main/CONTEXT.md#the-claim): the policy, subject, holder and window. The notary signs its digest as the `thoth.claim-context` attestation extension, and the digest is the claim's salt.
-- [Subject](https://github.com/txpipe-shop/thoth/blob/main/CONTEXT.md#the-claim): `{ method, host, path, body }`, the same struct and hashes as zkFetch's.
+- [Attestor](https://github.com/txpipe/thoth/blob/main/CONTEXT.md#roles): verifies the presentation, reads the redacted response under the policy, and signs the claim.
+- [Notary](https://github.com/txpipe/thoth/blob/main/CONTEXT.md#roles): runs MPC-TLS with the prover and signs the attestation behind a presentation. It sees no plaintext. Each attestor pins one notary's key.
+- [Presentation](https://github.com/txpipe/thoth/blob/main/CONTEXT.md#roles): the evidence. It carries the notary-signed attestation, the server's identity, and the transcript bytes the prover reveals.
+- [Disclosure rules](https://github.com/txpipe/thoth/blob/main/CONTEXT.md#the-claim): `responseRedactions` choose what the prover reveals; `responseMatches` read the disclosed values from it. They mean what they mean under zkFetch.
+- [Claim context](https://github.com/txpipe/thoth/blob/main/CONTEXT.md#the-claim): the policy, subject, holder and window. The notary signs its digest as the `thoth.claim-context` attestation extension, and the digest is the claim's salt.
+- [Subject](https://github.com/txpipe/thoth/blob/main/CONTEXT.md#the-claim): `{ method, host, path, body }`, the same struct and hashes as zkFetch's.
 
 ## Guarantees and limits
 
@@ -123,7 +123,7 @@ It shares zkFetch's limits: a hidden header value could hold a line break the at
 
 ## Design decisions
 
-- **Same policy, separate hash.** A policy hashes under its kind's law tag, so a contract that seals both hashes accepts a claim from either kind, but one threshold cannot mix the two. See [ADR 0015](https://github.com/txpipe-shop/thoth/blob/main/docs/adr/0015-tlsnotary-kind.md).
+- **Same policy, separate hash.** A policy hashes under its kind's law tag, so a contract that seals both hashes accepts a claim from either kind, but one threshold cannot mix the two. See [ADR 0018](https://github.com/txpipe/thoth/blob/main/docs/adr/0018-tlsnotary-kind.md).
 - **The attestor plays the witness.** It runs the zkFetch witness's response check on the revealed bytes itself, rather than trusting a notary to.
 - **The reveal is chosen before the notary signs.** TLSNotary commits to revealed ranges before attesting, so `thoth-tlsn prove` pauses after the fetch and asks the TypeScript prover which ranges to commit.
 - **The native tool is a subprocess.** TLSNotary is Rust and its JavaScript bindings target browsers, so the package calls the `thoth-tlsn` binary rather than linking it.
@@ -132,8 +132,8 @@ It shares zkFetch's limits: a hidden header value could hold a line break the at
 
 - [TLSNotary](https://tlsnotary.org) and its [Rust library](https://github.com/tlsnotary/tlsn), pinned at `v0.1.0-beta.1`
 - [@txpipe/thoth-zk-tls](../zk-tls/README.md), the zkFetch kind this one mirrors
-- [Adding an attestor kind](https://github.com/txpipe-shop/thoth/blob/main/docs/kind-author-guide.md)
-- [ADR 0015: a TLSNotary kind](https://github.com/txpipe-shop/thoth/blob/main/docs/adr/0015-tlsnotary-kind.md)
+- [Adding an attestor kind](https://github.com/txpipe/thoth/blob/main/docs/kind-author-guide.md)
+- [ADR 0018: a TLSNotary kind](https://github.com/txpipe/thoth/blob/main/docs/adr/0018-tlsnotary-kind.md)
 
 ## License
 

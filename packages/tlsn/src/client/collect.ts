@@ -115,21 +115,16 @@ class AttemptError extends Error {
   }
 }
 
-const PROVER_REASONS: ReadonlySet<FailureReason> = new Set<TlsnProverError['reason']>([
-  'transport',
-  'no-match',
-]);
-
 /**
  * The reason an error carries, or `fallback`. A prover's reason counts only
- * from the proving step and only when it is a known one, so a custom prover
- * cannot put arbitrary text into `failures`.
+ * from the proving step; `proveWith` has already dropped any reason that is
+ * not a known one.
  */
 const reasonOf = (error: unknown, fallback: FailureReason, proving: boolean): FailureReason => {
   if (error instanceof SecretHeaderError) {
     return 'secret';
   }
-  if (proving && error instanceof TlsnProverError && PROVER_REASONS.has(error.reason)) {
+  if (proving && error instanceof TlsnProverError) {
     return error.reason;
   }
   return fallback;

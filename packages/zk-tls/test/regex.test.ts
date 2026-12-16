@@ -142,13 +142,15 @@ describe("attestor-core's regex engine", () => {
         return 'RegExp';
       }
     };
-    const [core] = await Promise.all([
-      import('@reclaimprotocol/attestor-core'),
+    // Sample before importing the TLS packages: awaiting them in Promise.all can give
+    // attestor-core's background import('re2') time to settle first.
+    const core = await import('@reclaimprotocol/attestor-core');
+    const before = engine(core);
+    await Promise.all([
       import('@reclaimprotocol/tls'),
       import('@reclaimprotocol/tls/webcrypto'),
+      import('re2'),
     ]);
-    const before = engine(core);
-    await import('re2');
     console.log(JSON.stringify({ before, after: engine(core) }));
   `;
 

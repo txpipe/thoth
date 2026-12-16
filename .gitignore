@@ -1,8 +1,10 @@
 node_modules/
 dist/
 coverage/
+.astro/
 *.tsbuildinfo
 packages/contracts/artifacts/
+packages/contracts/bench/results/
 /artifacts/
 
 # environment
