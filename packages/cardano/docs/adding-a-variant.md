@@ -108,8 +108,8 @@ A variant is registered in six places.
 - `src/policy.ts`: add any new numeric or byte fact names to `CARDANO_FACTS` and `CARDANO_BYTE_FACTS`.
 - `src/index.ts`: add the schema to `cardanoPolicySchema` and the type to `CardanoPolicy`, and re-export the variant's public types and schemas. Widen the law-level unions (`CardanoLocator`, `CardanoObservation`, `CardanoObservedEvidence`, `cardanoEvidenceSchema`, `cardanoObservationSchema`), then add the variant's case to the `switch (policy.kind)` in `cardanoPolicyHashOf` and `deriveCardanoClaim`.
 - `src/attestor/law.ts`: add the variant's case to `createCardanoDefinition`'s `verify`, rejecting any cross-variant locator or observation mismatch.
-- `src/attestor/index.ts`: add an optional reader method to `CardanoReader` (if the variant introduces a new locator/observation shape) and add its case in `readEventFor` so an unconfigured variant (and any out-of-policy locator pin) fails closed before reading.
-- `src/client/index.ts`: map the variant in `CardanoLocatorFor` and `CardanoObservationFor`, and add its case in `collect` to validate the locator and observation and run its two read checks before contacting any attestor.
+- `src/attestor/index.ts`: add an optional reader method to `CardanoReader` (if the variant introduces a new locator/observation shape) and add its case in `readEventFor` so an unconfigured variant (and a locator outside the policy's pin) fails closed before reading.
+- `src/client/index.ts`: map the variant in `CardanoLocatorFor` and `CardanoObservationFor`, and add its case in `collect` to validate the locator (checking any policy pin the locator carries before reading), validate the observation, and run its two read checks before contacting any attestor.
 - `src/dolos/index.ts`: add a `read<Variant>Observation` reader over the shared `readCardanoTx` and `readBlockContext` helpers and wire it into `createDolosReader`.
 
 An unknown `kind` still fails, and the error names the valid kinds.

@@ -127,7 +127,7 @@ What the attestor checks:
 What the client checks:
 
 - `cardanoClient.init` statically narrows `read` and `collect` to the policy variant's locator and observation types.
-- It validates the locator (and for `mint` and `burn`, checks `policy.asset` before reading), reads the event once, and checks its own read against the locator and the policy before it asks any attestor, so a wrong event or cross-variant mismatch fails fast with that reason.
+- It validates the locator (and for `mint` and `burn`, checks the locator against `policy.asset` before reading), reads the event once, and checks its own read against the locator and the policy before it asks any attestor, so a wrong event or cross-variant mismatch fails fast with that reason.
 - It does not check depth: that is the attestors' alone, since two tips can differ without a fork.
 - A collection returns as soon as the threshold signs, reports each failed attestor with a safe reason (`attestation` or `timeout`, never remote error text), bounds its own read by the deadline, and bounds each attempt by `attestorTimeoutMs` and the deadline.
 

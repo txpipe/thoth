@@ -17,7 +17,11 @@ import {
   type CardanoSlot,
 } from './policy.js';
 
-/** Throw when a runtime policy reaches a `switch` arm that no variant handles. */
+/**
+ * Throw when a runtime policy reaches a `switch` arm that no variant handles.
+ *
+ * @throws `Error` always, naming the unsupported `policy.kind`.
+ */
 export const unsupportedPolicyKind = (policy: never): never => {
   throw new Error(
     `unsupported cardano policy kind: ${String((policy as { kind?: unknown })?.kind)}`,
