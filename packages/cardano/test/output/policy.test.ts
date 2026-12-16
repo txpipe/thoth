@@ -3,11 +3,11 @@
 // per network, and the rejection matrix of the output slot set.
 
 import {
-  CARDANO_FACTS,
   type CardanoPolicy,
   cardanoPolicyHashOf,
   cardanoPolicySchema,
   normalizeCardanoPolicy,
+  OUTPUT_FACTS,
   type OutputPolicy,
 } from '@txpipe/thoth-cardano';
 import { describe, expect, it } from 'vitest';
@@ -35,7 +35,13 @@ const OUTPUT: OutputPolicy = {
   ],
 };
 
-const parse = (policy: unknown): CardanoPolicy => cardanoPolicySchema.parse(policy);
+const parse = (policy: unknown): OutputPolicy => {
+  const parsed = cardanoPolicySchema.parse(policy);
+  if (parsed.kind !== 'output') {
+    throw new Error(`expected output policy, got ${parsed.kind}`);
+  }
+  return parsed;
+};
 
 describe('cardanoPolicySchema', () => {
   it('parses the output variant, sorting its slots by index', () => {
@@ -86,14 +92,14 @@ describe('cardanoPolicySchema', () => {
   });
 
   it('accepts one entry per fact, the largest slot map a policy can carry', () => {
-    const allFacts = CARDANO_FACTS.map((name, slot) => ({ slot, name }));
+    const allFacts = OUTPUT_FACTS.map((name, slot) => ({ slot, name }));
     expect(parse({ ...OUTPUT, asset: ASSET_PIN, slots: allFacts }).slots).toHaveLength(
-      CARDANO_FACTS.length,
+      OUTPUT_FACTS.length,
     );
   });
 
   it('rejects more slot entries than the variant has facts', () => {
-    const tooMany = Array.from({ length: CARDANO_FACTS.length + 1 }, (_, slot) => ({
+    const tooMany = Array.from({ length: OUTPUT_FACTS.length + 1 }, (_, slot) => ({
       slot,
       name: 'lovelace' as const,
     }));
@@ -210,9 +216,10 @@ describe('cardanoPolicySchema', () => {
     expect(() => parse({ ...devnet, networkMagic: 2 ** 32 })).toThrow();
   });
 
-  it('names the valid kind when the kind is unknown', () => {
-    expect(() => parse({ ...OUTPUT, kind: 'mint' })).toThrow("Expected 'output'");
-    expect(() => parse({ ...OUTPUT, kind: 'asset-output' })).toThrow("Expected 'output'");
+  it('names the valid kinds when the kind is unknown', () => {
+    expect(() => cardanoPolicySchema.parse({ ...OUTPUT, kind: 'asset-output' })).toThrow(
+      /output.*mint.*burn/s,
+    );
   });
 });
 

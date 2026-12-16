@@ -42,9 +42,11 @@ const attestorFor = (observation: OutputObservation = OBSERVATION) => {
   const attestor = cardanoAttestor({
     id: 'cardano-test-1',
     keyPair,
-    read: (locator) => {
-      reads.push(locator);
-      return observation;
+    reader: {
+      output: (locator) => {
+        reads.push(locator);
+        return observation;
+      },
     },
   });
   return { attestor, reads };

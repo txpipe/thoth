@@ -31,10 +31,11 @@ walkthrough.
 - **`valueSlots`.** Your contract's `#V`, the numeric slot count, up to 64.
 - **`byteSlots`.** Optional: your contract's `#W`, the number of 32-byte byte
   values you measure, up to 64. Defaults to `0`.
-- **`read`.** Your own read of the event, in the observation shape the client
-  and the attestors share. `collect` stops waiting for it at `expiresAt` and
-  throws `expired`; a read it abandons keeps running until your provider
-  settles it.
+- **`read`.** Your own read of the event, narrowed statically by `policy.kind`
+  (`OutputLocator` → `OutputObservation` for `output`; `MintLocator` →
+  `MintObservation` for `mint` and `burn`). `collect` stops waiting for it at
+  `expiresAt` and throws `expired`; a read it abandons keeps running until your
+  provider settles it.
 
 A complete setup:
 
@@ -64,14 +65,15 @@ const client = cardanoClient.init({
 });
 ```
 
-`createDolosSource` builds a reader over a UTxO-RPC endpoint, and
-`readOutputObservation` reads one transaction, its block and the tip in one
-call and returns the observation. A different provider works if it returns the
-same `CardanoObservation`.
+`createDolosSource` builds a reader over a UTxO-RPC endpoint. Use
+`readOutputObservation` for `output` policies, and `readMintObservation` for
+`mint` and `burn` policies: each reads one transaction, its block and the tip
+in one call and returns the variant's validated observation. A different
+provider works if it returns the same `OutputObservation` or `MintObservation`.
 
-`readOutputObservation` checks the response's transaction hash against the
-locator, so an endpoint that answers with a different transaction is caught
-before anything is read. The source is still trusted to describe its own chain
+Both readers check the response's transaction hash against the locator, so an
+endpoint that answers with a different transaction is caught before anything is
+read. The source is still trusted to describe its own chain
 ([ADR 0003](../../../docs/adr/0003-colluding-attestors-out-of-scope.md)): the
 block it reports is bound into the subject, and each attestor derives the claim
 again from its own read, so a client endpoint that invents a block yields a
@@ -79,13 +81,14 @@ claim the attestors refuse.
 
 ## The policy
 
-`CardanoPolicy` describes what the attestors measure. Today it is the `output`
-variant, which watches one lovelace output at one address:
+`CardanoPolicy` is a union over three variants: `output`, `mint`, and `burn`.
+
+An `output` policy watches one output at one address:
 
 ```ts
-import { cardanoPolicyHashOf, type CardanoPolicy } from '@txpipe/thoth-cardano';
+import { cardanoPolicyHashOf, type OutputPolicy } from '@txpipe/thoth-cardano';
 
-const policy: CardanoPolicy = {
+const policy: OutputPolicy = {
   kind: 'output',
   network: 'preview',
   networkMagic: 2, // preview 2, preprod 1, mainnet 764824073
@@ -102,17 +105,51 @@ const policy: CardanoPolicy = {
 const policyHash = cardanoPolicyHashOf(policy); // seal this in the contract
 ```
 
+A `mint` or `burn` policy watches a transaction's `mint` field under one
+minting policy id (with an optional `assetName` pin):
+
+```ts
+import { cardanoPolicyHashOf, type MintPolicy } from '@txpipe/thoth-cardano';
+
+const mintPolicy: MintPolicy = {
+  kind: 'mint', // or 'burn' with fact 'burned'
+  network: 'preview',
+  networkMagic: 2,
+  confirmationDepth: 30,
+  asset: {
+    policyId: 'ab…', // 56 lowercase hex characters (28 bytes)
+    assetName: 'cd…', // optional: omit for any token under policyId, '' for the empty name
+  },
+  slots: [
+    { slot: 0, name: 'blockTime' },
+    { slot: 1, name: 'blockNumber' },
+    { slot: 2, name: 'minted' },
+    { slot: 3, name: 'assetNameHash' }, // byte slots start at #V = 3
+  ],
+};
+
+const mintPolicyHash = cardanoPolicyHashOf(mintPolicy);
+```
+
 `slots` is an array of `{ slot, name }` entries:
 
-- Numeric facts fill the first `#V` slots: `blockTime`, `slot`, `blockNumber`,
-  `lovelace`, `outputIndex`, and `assetQuantity`, which also needs the policy's
-  `asset` pin.
-- The byte facts `txHash`, `blockHash` and `addressHash` fill the byte slots
-  `#V .. #V+W-1`.
+- **`output` numeric facts** fill the first `#V` slots: `blockTime`, `slot`,
+  `blockNumber`, `lovelace`, `outputIndex`, and `assetQuantity`, which also
+  needs the policy's `asset` pin.
+- **`output` byte facts** fill `#V .. #V+W-1`: `txHash`, `blockHash`, and
+  `addressHash`.
+- **`mint` and `burn` numeric facts** fill the first `#V` slots: `blockTime`,
+  `slot`, `blockNumber`, and `minted` (for `mint`, net positive quantity) or
+  `burned` (for `burn`, positive magnitude of a net negative quantity).
+- **`mint` and `burn` byte facts** fill `#V .. #V+W-1`: `txHash`, `blockHash`,
+  `policyId` (28 bytes left-aligned, zero-padded to 32 bytes), and
+  `assetNameHash` (circuit `persistentHash` of the name's exact 0–32 raw
+  bytes).
 - Each slot index and each fact name appears once. The parser sorts the entries
   by slot, so the order you write them in does not change the hash.
 - A slot you do not declare is signed absent: `present` is false and the value
-  is zero.
+  is zero. All facts are opt-in: a pinned-asset mint policy measuring only
+  `minted` deploys with `#V = 1, #W = 0`.
 
 `cardanoPolicyHashOf` parses the policy and hashes it under the `cardano@1` law
 and the claim wire version, so the hash commits to every field, including
@@ -131,7 +168,7 @@ slot rules.
 import { holderCommitmentOf } from '@txpipe/thoth-core/claim-context';
 
 const attestment = await client.collect(
-  { txHash, outputIndex },
+  { txHash, outputIndex }, // or { txHash, policyId, assetName } for mint/burn
   {
     holder: holderCommitmentOf(secret), // 32 random bytes, fresh per claim
     expiresAt: Date.now() + 60_000,
@@ -254,18 +291,19 @@ check.
   proving and Midnight inclusion; size the window to cover all of that or the
   claim expires. A zero-width window fits `maxWindow` 0 when the contract
   accepts only cardano claims.
-- **Key once-per-event state on `txHash` and `outputIndex`.** The nullifier
-  stops a second acceptance of the same observation, but a reorg moves the
-  block and changes the subject, so the re-claimed event is a new claim. Key
-  your own once-per-event state on the event's identity fields instead. Both
-  are claim values: measure `txHash` and `outputIndex` as slots if the
-  predicate reads them.
-- **`addressHash` is the address in-circuit.** The policy hash pins the watched
-  address and the attestors enforce it. An `addressHash` byte slot puts
-  `cardanoAddressHashOf(address)` into the claim, so a predicate can compare it
-  when the contract accepts several policies or keys state per address. The
-  hash covers the lowercase bech32 string at its exact byte length, so
-  recompute it with the same length.
+- **Key once-per-event state on the event's identity, not `subjectHash`.** The
+  nullifier stops a second acceptance of the same observation, but a reorg
+  moves the block and changes the subject, so the re-claimed event is a new
+  claim. Key your own once-per-event state on `txHash` and `outputIndex` for
+  `output` policies, or `txHash`, `policyId`, and `assetNameHash` for `mint`
+  and `burn` policies.
+- **`addressHash` and `assetNameHash` carry variable-length fields in-circuit.**
+  For `output`, `addressHash` holds `cardanoAddressHashOf(address)` (the
+  circuit hash of the lowercase bech32 string at its exact byte length). For
+  `mint` and `burn`, `assetNameHash` holds `cardanoAssetNameHashOf(assetName)`
+  (the circuit hash of the asset name's exact 0–32 raw bytes, so `""`, `"00"`,
+  and `"0000"` stay distinct). Recompute either hash with the exact byte length
+  in-circuit.
 
 The [contracts README](../../contracts/README.md) covers the module, the
 parameters and `openClaim`. The

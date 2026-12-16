@@ -49,16 +49,26 @@ export const CARDANO_FACTS = [
   'lovelace',
   'outputIndex',
   'assetQuantity',
+  'minted',
+  'burned',
   'txHash',
   'blockHash',
   'addressHash',
+  'policyId',
+  'assetNameHash',
 ] as const;
 
 /** One measurable fact of a cardano@1 event. */
 export type CardanoFact = (typeof CARDANO_FACTS)[number];
 
 /** The byte facts: 32-byte values that fill a byte slot, not a numeric one. */
-export const CARDANO_BYTE_FACTS = ['txHash', 'blockHash', 'addressHash'] as const;
+export const CARDANO_BYTE_FACTS = [
+  'txHash',
+  'blockHash',
+  'addressHash',
+  'policyId',
+  'assetNameHash',
+] as const;
 
 /** A fact that fills a 32-byte byte slot. */
 export type CardanoByteFact = (typeof CARDANO_BYTE_FACTS)[number];

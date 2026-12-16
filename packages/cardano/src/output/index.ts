@@ -11,18 +11,15 @@ import {
   bytes32OfText,
   bytes32OfUint32,
   cardanoAddressHashOf,
+  HEX_56,
   HEX_64,
   MAX_UINT32,
 } from '../bytes.js';
 import {
   addressSchema,
   assertPolicySlotsInRange,
-  CARDANO_FACTS,
   CARDANO_NETWORKS,
-  type CardanoByteFact,
-  type CardanoNumericFact,
   type CardanoPolicyBase,
-  type CardanoSlot,
   checkAddressMatchesNetwork,
   checkNetworkMagic,
   checkSlotIndicesDistinct,
@@ -36,11 +33,41 @@ import {
 /** The largest uint64, the bound of a lovelace amount and an asset quantity. */
 const MAX_UINT64 = 2n ** 64n - 1n;
 
-/** The minting policy id as lowercase hex: 28 bytes. */
-const HEX_56 = /^[0-9a-f]{56}$/;
-
 /** The asset name as lowercase hex: 0 to 32 bytes. */
 const HEX_NAME = /^[0-9a-f]{0,64}$/;
+
+/** The numeric facts the output variant measures. */
+const OUTPUT_NUMERIC_FACTS = [
+  'blockTime',
+  'slot',
+  'blockNumber',
+  'lovelace',
+  'outputIndex',
+  'assetQuantity',
+] as const;
+
+/** The byte facts the output variant measures. */
+const OUTPUT_BYTE_FACTS = ['txHash', 'blockHash', 'addressHash'] as const;
+
+/** The facts an output policy can measure. */
+export const OUTPUT_FACTS = [...OUTPUT_NUMERIC_FACTS, ...OUTPUT_BYTE_FACTS] as const;
+
+/** One numeric fact of an output event. */
+type OutputNumericFact = (typeof OUTPUT_NUMERIC_FACTS)[number];
+
+/** One byte fact of an output event. */
+type OutputByteFact = (typeof OUTPUT_BYTE_FACTS)[number];
+
+/** One measurable fact of an output event. */
+export type OutputFact = (typeof OUTPUT_FACTS)[number];
+
+/** One claim-slot binding for an output policy. */
+export type OutputSlot = {
+  /** Index into the claim's value slots: numeric `0..V-1`, byte `V..V+W-1`. */
+  slot: number;
+  /** The output fact to measure into `slot`. */
+  name: OutputFact;
+};
 
 /** The class of one native asset: the minting policy id and the asset name. */
 export type AssetClass = {
@@ -76,13 +103,13 @@ export type OutputPolicy = CardanoPolicyBase & {
    * output to carry it, and `assetQuantity` may be measured.
    */
   asset?: AssetClass;
-  slots: readonly CardanoSlot[];
+  slots: readonly OutputSlot[];
 };
 
-/** Runtime validator for one {@link CardanoSlot}. */
+/** Runtime validator for one {@link OutputSlot}. */
 const outputSlotSchema = z.strictObject({
   slot: slotIndexSchema,
-  name: z.enum(CARDANO_FACTS),
+  name: z.enum(OUTPUT_FACTS),
 });
 
 /** Runtime validator for {@link OutputPolicy}. */
@@ -97,7 +124,7 @@ export const cardanoOutputPolicySchema = z
     slots: z
       .array(outputSlotSchema)
       .min(1)
-      .max(CARDANO_FACTS.length)
+      .max(OUTPUT_FACTS.length)
       .superRefine((slots, context) => {
         checkSlotIndicesDistinct(slots, context);
         checkSlotNamesDistinct(slots, context);
@@ -347,7 +374,7 @@ export const deriveOutputClaim = (options: {
   const present = Array.from({ length: valueSlots + byteSlots }, () => false);
   const values = Array.from({ length: valueSlots }, () => 0n);
   const byteValues: Uint8Array[] = Array.from({ length: byteSlots }, () => new Uint8Array(32));
-  const numericFactValues: Record<CardanoNumericFact, number | bigint> = {
+  const numericFactValues: Record<OutputNumericFact, number | bigint> = {
     blockTime: block.time,
     slot: block.slot,
     blockNumber: block.blockNumber,
@@ -357,7 +384,7 @@ export const deriveOutputClaim = (options: {
     // can reach a claim, and the policy schema rejects the combination.
     assetQuantity: policy.asset === undefined ? 0n : assetQuantityOf(policy.asset, output.assets),
   };
-  const byteFactValues: Record<CardanoByteFact, Uint8Array> = {
+  const byteFactValues: Record<OutputByteFact, Uint8Array> = {
     txHash: bytes32OfHex(output.txHash),
     blockHash: bytes32OfHex(block.hash),
     addressHash: cardanoAddressHashOf(output.address),
@@ -369,9 +396,9 @@ export const deriveOutputClaim = (options: {
       throw new Error("'assetQuantity' requires the 'asset' pin");
     }
     if (isCardanoByteFact(name)) {
-      byteValues[slot - valueSlots] = byteFactValues[name];
+      byteValues[slot - valueSlots] = byteFactValues[name as OutputByteFact];
     } else {
-      values[slot] = BigInt(numericFactValues[name]);
+      values[slot] = BigInt(numericFactValues[name as OutputNumericFact]);
     }
     present[slot] = true;
   }

@@ -15,11 +15,11 @@ import type { KeyPair } from '@txpipe/thoth-attestor';
 import { descriptorOf } from '@txpipe/thoth-attestor';
 import {
   type CardanoNetwork,
-  type CardanoObservation,
-  type CardanoPolicy,
   cardanoOutputSaltOf,
   cardanoOutputSubjectHashOf,
   cardanoPolicyHashOf,
+  type OutputObservation,
+  type OutputPolicy,
 } from '@txpipe/thoth-cardano';
 import { cardanoAttestor } from '@txpipe/thoth-cardano/attestor';
 import { type CardanoAttestationInput, cardanoClient } from '@txpipe/thoth-cardano/client';
@@ -57,7 +57,7 @@ const NETWORK_BY_MAGIC = new Map<number, CardanoNetwork>([
 const APP_ID = new Uint8Array(32).fill(0xa1);
 
 /** The policy derived from the event itself: its address, chain and slot map. */
-const policyOf = (observation: CardanoObservation): CardanoPolicy => ({
+const policyOf = (observation: OutputObservation): OutputPolicy => ({
   kind: 'output',
   network: NETWORK_BY_MAGIC.get(observation.networkMagic) ?? 'devnet',
   networkMagic: observation.networkMagic,
@@ -86,7 +86,7 @@ const keyPairOf = (): KeyPair<JubjubPoint, JubjubSchnorrSignature> => {
 };
 
 /** Read the event, naming the setting to try when the endpoint cannot serve it. */
-const readFrom = async (source: DolosSource): Promise<CardanoObservation> => {
+const readFrom = async (source: DolosSource): Promise<OutputObservation> => {
   try {
     return await readOutputObservation({ source, txHash: TX_HASH, outputIndex: OUTPUT_INDEX });
   } catch (error) {
@@ -108,7 +108,7 @@ describe.skipIf(ENDPOINT === '')('live UTxO-RPC endpoint', () => {
     const attestor = cardanoAttestor({
       id: 'live-endpoint',
       keyPair: keyPairOf(),
-      read: (event) => readOutputObservation({ source, ...event }),
+      reader: { output: (event) => readOutputObservation({ source, ...event }) },
     });
     const holderSecret = randomBytes(32);
     const holder = holderCommitmentOf(holderSecret);
