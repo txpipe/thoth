@@ -8,6 +8,7 @@ import type { CardanoReader } from '../attestor/index.js';
 import { bytes32OfHex, bytesToHex, HEX_56, HEX_ASSET_NAME, MAX_UINT32 } from '../bytes.js';
 import { cardanoMintObservationSchema, type MintObservation } from '../mint/index.js';
 import { cardanoOutputObservationSchema, type OutputObservation } from '../output/index.js';
+import type { CardanoBlock } from '../policy.js';
 
 /** Connection options for {@link createDolosSource}. */
 export interface DolosSourceOptions {
@@ -111,28 +112,12 @@ export const bech32AddressOf = (bytes: Uint8Array): string => {
   return bech32.encode(hrp, bech32.toWords(bytes), 1000);
 };
 
-/** Read a uint64 amount from the UTxO-RPC `BigInt` oneof. */
-const uint64Of = (coin: cardano.BigInt | undefined, what: string): bigint => {
-  if (!coin) {
-    throw new Error(`${what} has no amount`);
-  }
-  switch (coin.bigInt.case) {
-    case 'int':
-      if (coin.bigInt.value < 0n) {
-        throw new Error(`${what} ${coin.bigInt.value} is negative`);
-      }
-      return coin.bigInt.value;
-    case 'bigUInt':
-      if (coin.bigInt.value.length === 0) {
-        throw new Error(`${what} has no amount`);
-      }
-      return BigInt(`0x${bytesToHex(coin.bigInt.value)}`);
-    default:
-      throw new Error(`${what} is negative or missing`);
-  }
-};
-
-/** Read a signed amount from the UTxO-RPC `BigInt` oneof (`int`, `bigUInt`, `bigNInt`). */
+/**
+ * Read a signed amount from the UTxO-RPC `BigInt` oneof (`int`, `bigUInt`,
+ * `bigNInt`). Dolos encodes Cardano `mintCoin` via `int` (int64); `bigUInt`
+ * and `bigNInt` decode unsigned big-endian magnitude bytes as `+n` and `-n`,
+ * matching `@utxorpc` JS consumers (`utxorpc/blaze-provider`).
+ */
 const int64Of = (coin: cardano.BigInt | undefined, what: string): bigint => {
   if (!coin) {
     throw new Error(`${what} has no amount`);
@@ -155,6 +140,15 @@ const int64Of = (coin: cardano.BigInt | undefined, what: string): bigint => {
   }
 };
 
+/** Read a non-negative uint64 amount from the UTxO-RPC `BigInt` oneof. */
+const uint64Of = (coin: cardano.BigInt | undefined, what: string): bigint => {
+  const value = int64Of(coin, what);
+  if (value < 0n) {
+    throw new Error(`${what} ${value} is negative`);
+  }
+  return value;
+};
+
 /**
  * Read a lovelace amount from the UTxO-RPC `BigInt` oneof.
  *
@@ -163,26 +157,27 @@ const int64Of = (coin: cardano.BigInt | undefined, what: string): bigint => {
 export const lovelaceOf = (coin: cardano.BigInt | undefined): bigint =>
   uint64Of(coin, 'output lovelace');
 
-interface TxContext {
+interface LoadedTx {
+  response: query.ReadTxResponse;
   tx: cardano.Tx;
+  blockRef: query.ChainPoint;
+}
+
+interface BlockContext {
   networkMagic: number;
   tipBlockNumber: number;
-  block: {
-    hash: string;
-    slot: number;
-    blockNumber: number;
-    time: number;
-  };
+  block: CardanoBlock;
 }
 
 /**
- * Read one successful Cardano transaction together with its block metadata,
- * genesis network magic and current tip height.
+ * Read one successful Cardano transaction and check its hash and block
+ * reference before callers inspect outputs or mints (avoiding extra genesis
+ * and tip RPC calls when the requested entry is missing).
  */
-const readTxContext = async (options: {
+const readCardanoTx = async (options: {
   source: DolosSource;
   txHash: string;
-}): Promise<TxContext> => {
+}): Promise<LoadedTx> => {
   const { source, txHash } = options;
   const response = await source.readTx(bytes32OfHex(txHash));
   const anyTx = response.tx;
@@ -208,6 +203,16 @@ const readTxContext = async (options: {
   if (!blockRef) {
     throw new Error(`transaction ${txHash} has no block reference`);
   }
+  return { response, tx, blockRef };
+};
+
+/** Read genesis network magic, tip height, and validated block metadata for a loaded tx. */
+const readBlockContext = async (options: {
+  source: DolosSource;
+  response: query.ReadTxResponse;
+  blockRef: query.ChainPoint;
+}): Promise<BlockContext> => {
+  const { source, response, blockRef } = options;
   const genesis = await source.readGenesis();
   if (!Number.isInteger(genesis.networkMagic) || genesis.networkMagic < 1) {
     throw new Error(`readGenesis returned network magic ${genesis.networkMagic}`);
@@ -238,7 +243,6 @@ const readTxContext = async (options: {
   }
 
   return {
-    tx,
     networkMagic: genesis.networkMagic,
     tipBlockNumber: safeNumberOf(tipHeader.height, 'tip block height'),
     block: {
@@ -275,11 +279,16 @@ export const readOutputObservation = async (options: {
     throw new Error(`output index must be a uint32, got ${outputIndex}`);
   }
 
-  const { tx, networkMagic, tipBlockNumber, block } = await readTxContext({ source, txHash });
+  const { response, tx, blockRef } = await readCardanoTx({ source, txHash });
   const output = tx.outputs[outputIndex];
   if (!output) {
     throw new Error(`transaction ${txHash} has no output ${outputIndex}`);
   }
+  const { networkMagic, tipBlockNumber, block } = await readBlockContext({
+    source,
+    response,
+    blockRef,
+  });
 
   return cardanoOutputObservationSchema.parse({
     networkMagic,
@@ -322,7 +331,6 @@ export const readMintObservation = async (options: {
   assetName: string;
 }): Promise<MintObservation> => {
   const { source, txHash, policyId, assetName } = options;
-  bytes32OfHex(txHash);
   if (!HEX_56.test(policyId)) {
     throw new Error(`expected 56 lowercase hex characters for policyId, got ${policyId}`);
   }
@@ -332,7 +340,7 @@ export const readMintObservation = async (options: {
     );
   }
 
-  const { tx, networkMagic, tipBlockNumber, block } = await readTxContext({ source, txHash });
+  const { response, tx, blockRef } = await readCardanoTx({ source, txHash });
 
   const matches: cardano.Asset[] = [];
   for (const multiasset of tx.mint) {
@@ -360,6 +368,12 @@ export const readMintObservation = async (options: {
     throw new Error(`mint quantity for ${policyId}.${assetName} is zero`);
   }
 
+  const { networkMagic, tipBlockNumber, block } = await readBlockContext({
+    source,
+    response,
+    blockRef,
+  });
+
   return cardanoMintObservationSchema.parse({
     networkMagic,
     tipBlockNumber,
@@ -374,8 +388,8 @@ export const readMintObservation = async (options: {
 };
 
 /**
- * Wire both the `output` and `mint` readers for {@link cardanoAttestor} over
- * one {@link DolosSource}.
+ * Wire both the `output` and `mint` readers for `cardanoAttestor` over one
+ * {@link DolosSource}.
  */
 export const createDolosReader = (source: DolosSource): Required<CardanoReader> => ({
   output: (locator) => readOutputObservation({ source, ...locator }),

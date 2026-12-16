@@ -13,28 +13,25 @@ import {
   cardanoAddressHashOf,
   HEX_56,
   HEX_64,
+  HEX_ASSET_NAME,
   MAX_UINT32,
+  MAX_UINT64,
 } from '../bytes.js';
 import {
   addressSchema,
   assertPolicySlotsInRange,
-  CARDANO_NETWORKS,
+  type CardanoBlock,
   type CardanoPolicyBase,
+  cardanoObservationBaseShape,
+  cardanoPolicyBaseShape,
   checkAddressMatchesNetwork,
   checkNetworkMagic,
   checkSlotIndicesDistinct,
   checkSlotNamesDistinct,
   hashParsedCardanoPolicy,
   isCardanoByteFact,
-  MAX_NETWORK_MAGIC,
   slotIndexSchema,
 } from '../policy.js';
-
-/** The largest uint64, the bound of a lovelace amount and an asset quantity. */
-const MAX_UINT64 = 2n ** 64n - 1n;
-
-/** The asset name as lowercase hex: 0 to 32 bytes. */
-const HEX_NAME = /^[0-9a-f]{0,64}$/;
 
 /** The numeric facts the output variant measures. */
 const OUTPUT_NUMERIC_FACTS = [
@@ -86,7 +83,9 @@ export type NativeAsset = AssetClass & {
 /** Runtime validator for one {@link AssetClass}. */
 const assetClassSchema = z.strictObject({
   policyId: z.string().regex(HEX_56, 'expected 56 lowercase hex characters'),
-  assetName: z.string().regex(HEX_NAME, 'expected up to 64 lowercase hex characters'),
+  assetName: z
+    .string()
+    .regex(HEX_ASSET_NAME, 'expected up to 64 lowercase hex characters (even length)'),
 });
 
 /**
@@ -115,9 +114,7 @@ const outputSlotSchema = z.strictObject({
 /** Runtime validator for {@link OutputPolicy}. */
 export const cardanoOutputPolicySchema = z
   .strictObject({
-    network: z.enum(CARDANO_NETWORKS),
-    networkMagic: z.number().int().min(1).max(MAX_NETWORK_MAGIC),
-    confirmationDepth: z.number().int().nonnegative(),
+    ...cardanoPolicyBaseShape,
     address: addressSchema,
     kind: z.literal('output'),
     asset: assetClassSchema.optional(),
@@ -186,16 +183,7 @@ export interface OutputObservation {
   networkMagic: number;
   /** The node's tip height at read time. */
   tipBlockNumber: number;
-  block: {
-    /** The block hash, 64 lowercase hex characters. */
-    hash: string;
-    /** The block's absolute slot. */
-    slot: number;
-    /** The block's height. */
-    blockNumber: number;
-    /** The block's Unix time in seconds. */
-    time: number;
-  };
+  block: CardanoBlock;
   output: {
     /** The transaction hash, 64 lowercase hex characters. */
     txHash: string;
@@ -215,16 +203,7 @@ export interface OutputObservation {
  * returns an unexpected field fails instead of silently dropping it.
  */
 export const cardanoOutputObservationSchema: z.ZodType<OutputObservation> = z.strictObject({
-  networkMagic: z.number().int().min(0).max(MAX_NETWORK_MAGIC),
-  tipBlockNumber: z.number().int().nonnegative(),
-  block: z.strictObject({
-    hash: z.string().regex(HEX_64, 'expected 64 lowercase hex characters'),
-    // No transaction lives in the genesis block, so a zero slot or height is a
-    // field the reader left unset; as a height it would pass any depth check.
-    slot: z.number().int().positive(),
-    blockNumber: z.number().int().positive(),
-    time: z.number().int().nonnegative(),
-  }),
+  ...cardanoObservationBaseShape,
   output: z.strictObject({
     txHash: z.string().regex(HEX_64, 'expected 64 lowercase hex characters'),
     outputIndex: outputIndexSchema,

@@ -8,6 +8,9 @@ const FIELD_BYTES = 32;
 /** The largest uint32, the bound of a network magic and an output index. */
 export const MAX_UINT32 = 2 ** 32 - 1;
 
+/** The largest uint64, the bound of lovelace amounts and asset quantities. */
+export const MAX_UINT64 = 2n ** 64n - 1n;
+
 /** The lowercase hex pattern every 32-byte hash uses. */
 export const HEX_64 = /^[0-9a-f]{64}$/;
 

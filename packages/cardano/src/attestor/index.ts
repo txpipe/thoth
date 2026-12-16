@@ -3,9 +3,11 @@
 
 import type { Attestor, KeyPair } from '@txpipe/thoth-attestor';
 import { buildAttestor } from '@txpipe/thoth-attestor';
-import type { FlatMessage } from '@txpipe/thoth-core/claim';
+import type { Claim, FlatMessage } from '@txpipe/thoth-core/claim';
 import {
+  type BurnPolicy,
   type CardanoDefinition,
+  type CardanoPolicy,
   cardanoMintEvidenceSchema,
   cardanoMintObservationSchema,
   cardanoOutputEvidenceSchema,
@@ -13,9 +15,14 @@ import {
   deriveCardanoClaim,
   type MintLocator,
   type MintObservation,
+  type MintObservedEvidence,
+  type MintPolicy,
   type OutputLocator,
   type OutputObservation,
+  type OutputObservedEvidence,
+  type OutputPolicy,
 } from '../index.js';
+import { checkMintLocatorMatchesPolicy } from '../mint/verify.js';
 import { createCardanoDefinition } from './law.js';
 
 export type { CardanoDefinition };
@@ -32,6 +39,51 @@ export interface CardanoReader {
   /** Read a mint or burn event from the operator's own Cardano endpoint. */
   mint?: (locator: MintLocator) => MintObservation | Promise<MintObservation>;
 }
+
+type ReadPair =
+  | { policy: OutputPolicy; evidence: OutputObservedEvidence; observation: OutputObservation }
+  | {
+      policy: MintPolicy | BurnPolicy;
+      evidence: MintObservedEvidence;
+      observation: MintObservation;
+    };
+
+/** Parse the locator, verify the variant's reader is configured, and read the observation. */
+const readEventFor = async (
+  policy: CardanoPolicy,
+  rawEvidence: unknown,
+  reader: CardanoReader,
+): Promise<ReadPair> => {
+  switch (policy.kind) {
+    case 'output': {
+      const locator = cardanoOutputEvidenceSchema.parse(rawEvidence);
+      const readOutput = reader.output;
+      if (readOutput === undefined) {
+        throw new Error('no output reader configured for this attestor');
+      }
+      const observation = cardanoOutputObservationSchema.parse(await readOutput(locator));
+      return { policy, evidence: { ...locator, observation }, observation };
+    }
+    case 'mint':
+    case 'burn': {
+      const locator = cardanoMintEvidenceSchema.parse(rawEvidence);
+      const readMint = reader.mint;
+      if (readMint === undefined) {
+        throw new Error(`no mint reader configured for ${policy.kind} policies`);
+      }
+      // Reject locators outside the policy asset pin before hitting the upstream node.
+      checkMintLocatorMatchesPolicy(policy, locator);
+      const observation = cardanoMintObservationSchema.parse(await readMint(locator));
+      return { policy, evidence: { ...locator, observation }, observation };
+    }
+    default: {
+      const _exhaustive: never = policy;
+      throw new Error(
+        `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
+      );
+    }
+  }
+};
 
 /**
  * Build a deployable cardano@1 attestor.
@@ -80,51 +132,22 @@ export function cardanoAttestor<PK, S>(parts: {
     keyPair,
     attest: async (definition, signer, input) => {
       const policy = definition.policy.parse(input.policy);
-      const proposed = definition.claim.parse(input.claim);
-
-      let claim: ReturnType<typeof deriveCardanoClaim>;
-      switch (policy.kind) {
-        case 'output': {
-          const locator = cardanoOutputEvidenceSchema.parse(input.evidence);
-          const readOutput = reader.output;
-          if (readOutput === undefined) {
-            throw new Error('no output reader configured for this attestor');
-          }
-          const observation = cardanoOutputObservationSchema.parse(await readOutput(locator));
-          // The evidence schema parses only the client's locator; the observation
-          // comes from this attestor's own read, so verify receives both.
-          definition.verify({ policy, evidence: { ...locator, observation }, claim: proposed });
-          claim = deriveCardanoClaim({
-            policy,
-            observation,
-            appId: proposed.appId,
-            holder: proposed.holder,
-            valueSlots: proposed.values.length,
-            byteSlots: proposed.byteValues.length,
-          });
-          break;
-        }
-        case 'mint':
-        case 'burn': {
-          const locator = cardanoMintEvidenceSchema.parse(input.evidence);
-          const readMint = reader.mint;
-          if (readMint === undefined) {
-            throw new Error(`no mint reader configured for ${policy.kind} policies`);
-          }
-          const observation = cardanoMintObservationSchema.parse(await readMint(locator));
-          definition.verify({ policy, evidence: { ...locator, observation }, claim: proposed });
-          claim = deriveCardanoClaim({
-            policy,
-            observation,
-            appId: proposed.appId,
-            holder: proposed.holder,
-            valueSlots: proposed.values.length,
-            byteSlots: proposed.byteValues.length,
-          });
-          break;
-        }
-      }
-
+      const proposed: Claim<number, number> = definition.claim.parse(input.claim);
+      const read = await readEventFor(policy, input.evidence, reader);
+      // The evidence schema parses only the client's locator; the observation
+      // comes from this attestor's own read, so verify receives both.
+      definition.verify({
+        policy: read.policy,
+        evidence: read.evidence,
+        claim: proposed,
+      });
+      const claim = deriveCardanoClaim({
+        ...read,
+        appId: proposed.appId,
+        holder: proposed.holder,
+        valueSlots: proposed.values.length,
+        byteSlots: proposed.byteValues.length,
+      });
       const message = definition.message(claim);
       const signature = await signer.sign(message);
       return { claim, message, publicKey, signature };

@@ -7,10 +7,22 @@ import {
   cardanoPolicyHashOf,
   cardanoPolicySchema,
   normalizeCardanoPolicy,
-  OUTPUT_FACTS,
+  type OutputFact,
   type OutputPolicy,
 } from '@txpipe/thoth-cardano';
 import { describe, expect, it } from 'vitest';
+
+const OUTPUT_FACTS: readonly OutputFact[] = [
+  'blockTime',
+  'slot',
+  'blockNumber',
+  'lovelace',
+  'outputIndex',
+  'assetQuantity',
+  'txHash',
+  'blockHash',
+  'addressHash',
+];
 
 /**
  * A preview payment address at the smallest CIP-19 length (53 characters

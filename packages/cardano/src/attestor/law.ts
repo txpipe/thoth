@@ -7,35 +7,18 @@ import { claimToMessage } from '@txpipe/thoth-core/claim';
 import {
   CARDANO_LAW,
   type CardanoDefinition,
-  type CardanoObservedEvidence,
   cardanoClaimSchema,
   cardanoEvidenceSchema,
   cardanoPolicySchema,
-  type MintObservation,
-  type MintObservedEvidence,
-  type OutputObservation,
-  type OutputObservedEvidence,
 } from '../index.js';
 import { verifyMintObservation } from '../mint/verify.js';
 import { verifyOutputObservation } from '../output/verify.js';
-
-const isOutputEvidence = (evidence: CardanoObservedEvidence): evidence is OutputObservedEvidence =>
-  'outputIndex' in evidence && !('policyId' in evidence) && !('assetName' in evidence);
-
-const isMintEvidence = (evidence: CardanoObservedEvidence): evidence is MintObservedEvidence =>
-  'policyId' in evidence && 'assetName' in evidence && !('outputIndex' in evidence);
-
-const isOutputObservation = (observation: unknown): observation is OutputObservation =>
-  typeof observation === 'object' &&
-  observation !== null &&
-  'output' in observation &&
-  !('mint' in observation);
-
-const isMintObservation = (observation: unknown): observation is MintObservation =>
-  typeof observation === 'object' &&
-  observation !== null &&
-  'mint' in observation &&
-  !('output' in observation);
+import {
+  isMintEvidence,
+  isMintObservation,
+  isOutputEvidence,
+  isOutputObservation,
+} from '../verify.js';
 
 /**
  * Create the cardano@1 law: the policy union, the evidence schema, variant
@@ -53,15 +36,16 @@ export const createCardanoDefinition = (): CardanoDefinition =>
           if (!isOutputEvidence(input.evidence)) {
             throw new Error('evidence does not match the output policy');
           }
-          if (input.evidence.observation === undefined) {
+          const { observation } = input.evidence;
+          if (observation === undefined) {
             throw new Error('observation missing');
           }
-          if (!isOutputObservation(input.evidence.observation)) {
+          if (!isOutputObservation(observation)) {
             throw new Error('observation does not match the output policy');
           }
           verifyOutputObservation({
             policy: input.policy,
-            evidence: input.evidence,
+            evidence: { ...input.evidence, observation },
             claim: input.claim,
           });
           return;
@@ -71,18 +55,25 @@ export const createCardanoDefinition = (): CardanoDefinition =>
           if (!isMintEvidence(input.evidence)) {
             throw new Error(`evidence does not match the ${input.policy.kind} policy`);
           }
-          if (input.evidence.observation === undefined) {
+          const { observation } = input.evidence;
+          if (observation === undefined) {
             throw new Error('observation missing');
           }
-          if (!isMintObservation(input.evidence.observation)) {
+          if (!isMintObservation(observation)) {
             throw new Error(`observation does not match the ${input.policy.kind} policy`);
           }
           verifyMintObservation({
             policy: input.policy,
-            evidence: input.evidence,
+            evidence: { ...input.evidence, observation },
             claim: input.claim,
           });
           return;
+        }
+        default: {
+          const _exhaustive: never = input.policy;
+          throw new Error(
+            `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
+          );
         }
       }
     },

@@ -15,22 +15,21 @@ import {
   HEX_56,
   HEX_64,
   HEX_ASSET_NAME,
+  MAX_UINT64,
 } from '../bytes.js';
 import {
   assertPolicySlotsInRange,
-  CARDANO_NETWORKS,
+  type CardanoBlock,
   type CardanoPolicyBase,
+  cardanoObservationBaseShape,
+  cardanoPolicyBaseShape,
   checkNetworkMagic,
   checkSlotIndicesDistinct,
   checkSlotNamesDistinct,
   hashParsedCardanoPolicy,
   isCardanoByteFact,
-  MAX_NETWORK_MAGIC,
   slotIndexSchema,
 } from '../policy.js';
-
-/** The largest uint64, the bound of a minted or burned asset magnitude. */
-const MAX_UINT64 = 2n ** 64n - 1n;
 
 /** The numeric facts the mint variant measures. */
 const MINT_NUMERIC_FACTS = ['blockTime', 'slot', 'blockNumber', 'minted'] as const;
@@ -39,13 +38,13 @@ const MINT_NUMERIC_FACTS = ['blockTime', 'slot', 'blockNumber', 'minted'] as con
 const BURN_NUMERIC_FACTS = ['blockTime', 'slot', 'blockNumber', 'burned'] as const;
 
 /** The byte facts both mint and burn variants measure. */
-const MINT_BYTE_FACTS = ['txHash', 'blockHash', 'policyId', 'assetNameHash'] as const;
+const MINT_AND_BURN_BYTE_FACTS = ['txHash', 'blockHash', 'policyId', 'assetNameHash'] as const;
 
 /** The facts a mint policy can measure. */
-const MINT_FACTS = [...MINT_NUMERIC_FACTS, ...MINT_BYTE_FACTS] as const;
+const MINT_FACTS = [...MINT_NUMERIC_FACTS, ...MINT_AND_BURN_BYTE_FACTS] as const;
 
 /** The facts a burn policy can measure. */
-const BURN_FACTS = [...BURN_NUMERIC_FACTS, ...MINT_BYTE_FACTS] as const;
+const BURN_FACTS = [...BURN_NUMERIC_FACTS, ...MINT_AND_BURN_BYTE_FACTS] as const;
 
 /** One measurable fact of a mint event. */
 export type MintFact = (typeof MINT_FACTS)[number];
@@ -54,7 +53,7 @@ export type MintFact = (typeof MINT_FACTS)[number];
 export type BurnFact = (typeof BURN_FACTS)[number];
 
 /** One byte fact of a mint or burn event. */
-type MintByteFact = (typeof MINT_BYTE_FACTS)[number];
+type MintOrBurnByteFact = (typeof MINT_AND_BURN_BYTE_FACTS)[number];
 
 /** One claim-slot binding for a mint policy. */
 export type MintSlot = {
@@ -118,7 +117,7 @@ export type BurnPolicy = CardanoPolicyBase & {
 };
 
 /** Build the strict policy schema for either direction (`mint` or `burn`). */
-const makeMintPolicySchema = <
+const makeMintOrBurnPolicySchema = <
   Kind extends 'mint' | 'burn',
   const Facts extends readonly [string, ...string[]],
 >(
@@ -127,9 +126,7 @@ const makeMintPolicySchema = <
 ) =>
   z
     .strictObject({
-      network: z.enum(CARDANO_NETWORKS),
-      networkMagic: z.number().int().min(1).max(MAX_NETWORK_MAGIC),
-      confirmationDepth: z.number().int().nonnegative(),
+      ...cardanoPolicyBaseShape,
       kind: z.literal(kind),
       asset: mintAssetPinSchema,
       slots: z
@@ -163,10 +160,10 @@ const makeMintPolicySchema = <
     }));
 
 /** Runtime validator for {@link MintPolicy}. */
-export const cardanoMintPolicySchema = makeMintPolicySchema('mint', MINT_FACTS);
+export const cardanoMintPolicySchema = makeMintOrBurnPolicySchema('mint', MINT_FACTS);
 
 /** Runtime validator for {@link BurnPolicy}. */
-export const cardanoBurnPolicySchema = makeMintPolicySchema('burn', BURN_FACTS);
+export const cardanoBurnPolicySchema = makeMintOrBurnPolicySchema('burn', BURN_FACTS);
 
 /**
  * Hash a mint or burn policy under the `cardano@1` law and the claim wire
@@ -174,7 +171,7 @@ export const cardanoBurnPolicySchema = makeMintPolicySchema('burn', BURN_FACTS);
  *
  * @throws `ZodError` if the policy fails its variant schema.
  */
-export const cardanoMintPolicyHashOf = (policy: MintPolicy | BurnPolicy): Uint8Array => {
+export const hashMintOrBurnPolicy = (policy: MintPolicy | BurnPolicy): Uint8Array => {
   const parsed =
     policy.kind === 'mint'
       ? cardanoMintPolicySchema.parse(policy)
@@ -210,16 +207,7 @@ export interface MintObservation {
   networkMagic: number;
   /** The node's tip height at read time. */
   tipBlockNumber: number;
-  block: {
-    /** The block hash, 64 lowercase hex characters. */
-    hash: string;
-    /** The block's absolute slot. */
-    slot: number;
-    /** The block's height. */
-    blockNumber: number;
-    /** The block's Unix time in seconds. */
-    time: number;
-  };
+  block: CardanoBlock;
   mint: {
     /** The transaction hash, 64 lowercase hex characters. */
     txHash: string;
@@ -237,16 +225,7 @@ export interface MintObservation {
  * returns an unexpected field fails instead of silently dropping it.
  */
 export const cardanoMintObservationSchema: z.ZodType<MintObservation> = z.strictObject({
-  networkMagic: z.number().int().min(0).max(MAX_NETWORK_MAGIC),
-  tipBlockNumber: z.number().int().nonnegative(),
-  block: z.strictObject({
-    hash: z.string().regex(HEX_64, 'expected 64 lowercase hex characters'),
-    // No transaction lives in the genesis block, so a zero slot or height is a
-    // field the reader left unset; as a height it would pass any depth check.
-    slot: z.number().int().positive(),
-    blockNumber: z.number().int().positive(),
-    time: z.number().int().nonnegative(),
-  }),
+  ...cardanoObservationBaseShape,
   mint: z.strictObject({
     txHash: z.string().regex(HEX_64, 'expected 64 lowercase hex characters'),
     policyId: z.string().regex(HEX_56, 'expected 56 lowercase hex characters'),
@@ -388,7 +367,7 @@ export const cardanoBurnSaltOf = (
  *
  * @throws if the quantity does not match the policy's sign or exceeds `2^64 - 1`.
  */
-export const mintAmountOf = (kind: 'mint' | 'burn', quantity: bigint): bigint => {
+export const mintOrBurnAmountOf = (kind: 'mint' | 'burn', quantity: bigint): bigint => {
   if (kind === 'mint') {
     if (quantity <= 0n) {
       throw new Error('observation quantity is not a mint');
@@ -432,7 +411,7 @@ export const deriveMintClaim = (options: {
   const { policy, observation, appId, holder, valueSlots, byteSlots } = options;
   const { block, mint } = observation;
   assertPolicySlotsInRange(policy.slots, valueSlots, byteSlots);
-  const amount = mintAmountOf(policy.kind, mint.quantity);
+  const amount = mintOrBurnAmountOf(policy.kind, mint.quantity);
 
   const present = Array.from({ length: valueSlots + byteSlots }, () => false);
   const values = Array.from({ length: valueSlots }, () => 0n);
@@ -451,7 +430,7 @@ export const deriveMintClaim = (options: {
     minted: amount,
     burned: amount,
   };
-  const byteFactValues: Record<MintByteFact, Uint8Array> = {
+  const byteFactValues: Record<MintOrBurnByteFact, Uint8Array> = {
     txHash: bytes32OfHex(mint.txHash),
     blockHash: bytes32OfHex(block.hash),
     policyId: policyIdBytes,
@@ -460,7 +439,7 @@ export const deriveMintClaim = (options: {
 
   for (const { slot, name } of policy.slots) {
     if (isCardanoByteFact(name)) {
-      byteValues[slot - valueSlots] = byteFactValues[name as MintByteFact];
+      byteValues[slot - valueSlots] = byteFactValues[name as MintOrBurnByteFact];
     } else {
       values[slot] = BigInt(numericFactValues[name]);
     }
@@ -470,7 +449,7 @@ export const deriveMintClaim = (options: {
   return {
     version: CLAIM_VERSION,
     appId,
-    policyHash: cardanoMintPolicyHashOf(policy),
+    policyHash: hashMintOrBurnPolicy(policy),
     windowStart: BigInt(block.time),
     windowEnd: BigInt(block.time),
     subjectHash: cardanoMintSubjectHashOf({

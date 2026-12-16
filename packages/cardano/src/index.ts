@@ -15,12 +15,12 @@ import {
   cardanoBurnSaltOf,
   cardanoMintEvidenceSchema,
   cardanoMintObservationSchema,
-  cardanoMintPolicyHashOf,
   cardanoMintPolicySchema,
   cardanoMintSaltOf,
   cardanoMintSubjectHashOf,
   cardanoMintSubjectOf,
   deriveMintClaim,
+  hashMintOrBurnPolicy,
   type MintAssetPin,
   type MintFact,
   type MintLocator,
@@ -42,7 +42,6 @@ import {
   cardanoOutputSubjectOf,
   deriveOutputClaim,
   type NativeAsset,
-  OUTPUT_FACTS,
   type OutputFact,
   type OutputLocator,
   type OutputObservation,
@@ -63,6 +62,7 @@ import {
   type CardanoPolicyBase,
   type CardanoSlot,
 } from './policy.js';
+import { isMintObservation, isOutputObservation } from './verify.js';
 
 export type {
   AssetClass,
@@ -115,7 +115,6 @@ export {
   cardanoOutputSaltOf,
   cardanoOutputSubjectHashOf,
   cardanoOutputSubjectOf,
-  OUTPUT_FACTS,
 };
 
 /** The law-level locator union across all cardano@1 variants. */
@@ -176,7 +175,7 @@ export const cardanoPolicyHashOf = (policy: CardanoPolicy): Uint8Array => {
       return cardanoOutputPolicyHashOf(policy);
     case 'mint':
     case 'burn':
-      return cardanoMintPolicyHashOf(policy);
+      return hashMintOrBurnPolicy(policy);
     default:
       // Delegate unknown or unvalidated runtime inputs to the discriminated
       // union so callers get the standard ZodError naming the valid kinds.
@@ -259,23 +258,11 @@ export type DeriveCardanoClaimOptions = (
   byteSlots: number;
 };
 
-const isOutputObservation = (observation: CardanoObservation): observation is OutputObservation =>
-  typeof observation === 'object' &&
-  observation !== null &&
-  'output' in observation &&
-  !('mint' in observation);
-
-const isMintObservation = (observation: CardanoObservation): observation is MintObservation =>
-  typeof observation === 'object' &&
-  observation !== null &&
-  'mint' in observation &&
-  !('output' in observation);
-
 /**
  * Derive the claim of one observed event, dispatching on `policy.kind`.
  *
  * @throws if a policy slot is out of range or in the wrong region for its
- *   fact's type, or if the observation does not match the policy variant.
+ *   fact's type, or if the observation or policy kind is unsupported.
  */
 export const deriveCardanoClaim = (options: DeriveCardanoClaimOptions): Claim<number, number> => {
   switch (options.policy.kind) {
@@ -298,5 +285,11 @@ export const deriveCardanoClaim = (options: DeriveCardanoClaimOptions): Claim<nu
         policy: options.policy,
         observation: options.observation,
       });
+    default: {
+      const _exhaustive: never = options.policy;
+      throw new Error(
+        `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
+      );
+    }
   }
 };

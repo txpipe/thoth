@@ -1,13 +1,14 @@
 # Adding a variant
 
-A variant is one event shape `cardano@1` can describe, such as `output`, `mint`, or `burn`. Each event family is a folder under `src/` that supplies what differs for that shape; the law-level pieces stay shared.
+A variant is one event shape `cardano@1` can describe, such as `output`, `mint`, or `burn`. Each variant (or pair of related variants, such as `mint` and `burn` in `src/mint/`) lives in a folder under `src/` that supplies what differs for that shape; the law-level pieces stay shared.
 
-- `src/policy.ts`: the law tag, networks, `CardanoPolicyBase`, the fact and slot types (`CardanoFact`, `CardanoSlot`), the shared validators, and `hashParsedCardanoPolicy`.
+- `src/policy.ts`: the law tag, networks, `CardanoPolicyBase`, shared policy/observation base schemas, the fact and slot types (`CardanoFact`, `CardanoSlot`), the shared validators, and `hashParsedCardanoPolicy`.
 - `src/bytes.ts`: the 32-byte field encoders (`bytes32OfUint32`, `bytes32OfHex`, `bytes32OfText`, `bytes32OfPolicyId`) plus `cardanoAddressHashOf` and `cardanoAssetNameHashOf`.
+- `src/verify.ts`: the shared block-depth check, claim-equality check, and runtime variant guards.
 - `src/index.ts`: the policy union and hash, the claim schema, `deriveCardanoClaim`, and the law-level locator and observation unions.
 - `src/attestor/`: the law and the attestor instance (`CardanoReader`).
 
-Read `src/output/` and `src/mint/` beside this guide: they implement every piece below (`src/mint/` shares one deep module across both `mint` and `burn`).
+Read `src/output/` and `src/mint/` beside this guide: they implement every piece below (`src/mint/` shares one folder across both `mint` and `burn`).
 
 ## What a variant provides
 
@@ -102,13 +103,14 @@ The client runs the first two checks on its own read before it contacts any atte
 
 ## Register the variant
 
-A variant is registered in five places.
+A variant is registered in six places.
 
+- `src/policy.ts`: add any new numeric or byte fact names to `CARDANO_FACTS` and `CARDANO_BYTE_FACTS`.
 - `src/index.ts`: add the schema to `cardanoPolicySchema` and the type to `CardanoPolicy`, and re-export the variant's public types and schemas. Widen the law-level unions (`CardanoLocator`, `CardanoObservation`, `CardanoObservedEvidence`, `cardanoEvidenceSchema`, `cardanoObservationSchema`), then add the variant's case to the `switch (policy.kind)` in `cardanoPolicyHashOf` and `deriveCardanoClaim`.
 - `src/attestor/law.ts`: add the variant's case to `createCardanoDefinition`'s `verify`, rejecting any cross-variant locator or observation mismatch.
 - `src/attestor/index.ts`: add an optional reader method to `CardanoReader` (if the variant introduces a new locator/observation shape) and add its case in `cardanoAttestor`'s `attest` dispatch so an unconfigured variant fails closed before reading.
 - `src/client/index.ts`: map the variant in `CardanoLocatorFor` and `CardanoObservationFor`, and add its case in `collect` to validate the locator and observation and run its two read checks before contacting any attestor.
-- `src/dolos/index.ts`: add a `read<Variant>Observation` reader over the shared `readTxContext` helper and wire it into `createDolosReader`.
+- `src/dolos/index.ts`: add a `read<Variant>Observation` reader over the shared `readCardanoTx` and `readBlockContext` helpers and wire it into `createDolosReader`.
 
 An unknown `kind` still fails, and the error names the valid kinds.
 

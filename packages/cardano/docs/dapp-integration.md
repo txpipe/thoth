@@ -143,8 +143,7 @@ const mintPolicyHash = cardanoPolicyHashOf(mintPolicy);
   `burned` (for `burn`, positive magnitude of a net negative quantity).
 - **`mint` and `burn` byte facts** fill `#V .. #V+W-1`: `txHash`, `blockHash`,
   `policyId` (28 bytes left-aligned, zero-padded to 32 bytes), and
-  `assetNameHash` (circuit `persistentHash` of the name's exact 0–32 raw
-  bytes).
+  `assetNameHash` (see [Design decisions](../README.md#design-decisions)).
 - Each slot index and each fact name appears once. The parser sorts the entries
   by slot, so the order you write them in does not change the hash.
 - A slot you do not declare is signed absent: `present` is false and the value
@@ -301,9 +300,8 @@ check.
   For `output`, `addressHash` holds `cardanoAddressHashOf(address)` (the
   circuit hash of the lowercase bech32 string at its exact byte length). For
   `mint` and `burn`, `assetNameHash` holds `cardanoAssetNameHashOf(assetName)`
-  (the circuit hash of the asset name's exact 0–32 raw bytes, so `""`, `"00"`,
-  and `"0000"` stay distinct). Recompute either hash with the exact byte length
-  in-circuit.
+  (see [Design decisions](../README.md#design-decisions)). Recompute either hash
+  with the exact byte length in-circuit.
 
 The [contracts README](../../contracts/README.md) covers the module, the
 parameters and `openClaim`. The
@@ -355,7 +353,9 @@ The endpoint must retain the event's block: a Dolos in ledger-only or
 sliding-history mode may not serve it. The default event is the preview
 transaction in the recorded fixture; `CARDANO_TX_HASH` and
 `CARDANO_OUTPUT_INDEX` name another one, and `CARDANO_CONFIRMATION_DEPTH` sets
-the policy depth (default `0`).
+the policy depth (default `0`). To also run the live mint/burn check against
+that endpoint, set `CARDANO_MINT_TX_HASH`, `CARDANO_MINT_POLICY_ID`, and
+optionally `CARDANO_MINT_ASSET_NAME` (defaults to `""`).
 
 The check covers the live read, policy derivation, signing and client
 verification. It does not check agreement between independent sources or an

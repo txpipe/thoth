@@ -14,6 +14,7 @@ import type { Claim } from '@txpipe/thoth-core/claim';
 import { bytes32Schema } from '@txpipe/thoth-core/claim';
 import { z } from 'zod';
 import {
+  type BurnPolicy,
   CARDANO_LIMITS,
   type CardanoDefinition,
   type CardanoLocator,
@@ -28,12 +29,14 @@ import {
   deriveCardanoClaim,
   type MintLocator,
   type MintObservation,
+  type MintPolicy,
   type OutputLocator,
   type OutputObservation,
   type OutputPolicy,
 } from '../index.js';
 import {
   checkMintLocatorMatchesObservation,
+  checkMintLocatorMatchesPolicy,
   checkMintObservationMatchesPolicy,
 } from '../mint/verify.js';
 import { checkLocatorMatchesObservation, checkObservationMatchesPolicy } from '../output/verify.js';
@@ -333,57 +336,60 @@ export const cardanoClient = {
         if (Date.now() >= options.expiresAt) {
           throw new CardanoThresholdError('expired');
         }
+        // Validate the locator against this policy's own variant before
+        // checking candidate ids or reading, so a bad locator always reports
+        // its schema error rather than a provider or threshold error.
+        const checkedLocator: CardanoLocator =
+          policy.kind === 'output'
+            ? cardanoOutputEvidenceSchema.parse(locator)
+            : cardanoMintEvidenceSchema.parse(locator);
         const candidates = candidatesOf(trusted, options);
 
-        // Validate the locator and read against this policy's own variant
-        // before asking any attestor, failing fast on cross-variant mismatches.
-        // Depth stays the attestors' alone, since this client's tip can differ
-        // without a fork.
-        let checkedLocator: CardanoLocator;
-        let claim: CardanoClaim;
+        // Read the event once and check it against the locator and policy
+        // before asking any attestor; depth stays the attestors' alone, since
+        // this client's tip can differ without a fork.
+        let checked:
+          | { policy: OutputPolicy; observation: OutputObservation }
+          | { policy: MintPolicy | BurnPolicy; observation: MintObservation };
         switch (policy.kind) {
           case 'output': {
-            const outputLocator = cardanoOutputEvidenceSchema.parse(locator);
+            const outputLocator = checkedLocator as OutputLocator;
             const observation = cardanoOutputObservationSchema.parse(
               await beforeExpiry(read(outputLocator), options.expiresAt),
             );
             checkLocatorMatchesObservation(outputLocator, observation);
             checkObservationMatchesPolicy(policy, observation);
-            checkedLocator = outputLocator;
-            claim = cardanoClaimSchema.parse(
-              deriveCardanoClaim({
-                policy,
-                observation,
-                appId,
-                holder: options.holder,
-                valueSlots,
-                byteSlots,
-              }),
-            );
+            checked = { policy, observation };
             break;
           }
           case 'mint':
           case 'burn': {
-            const mintLocator = cardanoMintEvidenceSchema.parse(locator);
+            const mintLocator = checkedLocator as MintLocator;
+            checkMintLocatorMatchesPolicy(policy, mintLocator);
             const observation = cardanoMintObservationSchema.parse(
               await beforeExpiry(read(mintLocator), options.expiresAt),
             );
             checkMintLocatorMatchesObservation(mintLocator, observation);
             checkMintObservationMatchesPolicy(policy, observation);
-            checkedLocator = mintLocator;
-            claim = cardanoClaimSchema.parse(
-              deriveCardanoClaim({
-                policy,
-                observation,
-                appId,
-                holder: options.holder,
-                valueSlots,
-                byteSlots,
-              }),
-            );
+            checked = { policy, observation };
             break;
           }
+          default: {
+            const _exhaustive: never = policy;
+            throw new Error(
+              `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
+            );
+          }
         }
+        const claim = cardanoClaimSchema.parse(
+          deriveCardanoClaim({
+            ...checked,
+            appId,
+            holder: options.holder,
+            valueSlots,
+            byteSlots,
+          }),
+        );
         if (Date.now() >= options.expiresAt) {
           throw new CardanoThresholdError('expired');
         }
