@@ -553,23 +553,57 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
     claimVersion: z.bigint().min(0n).max(255n).optional(),
   });
   return schema.superRefine((policy, context) => {
-    // A slot is read from a disclosed value keyed by its name, so a slot no
-    // regex group names is never certifiable.
-    const groups = new Set<string>();
-    for (const match of policy.responseMatches) {
+    // The witness gathers every regex match's groups into one `{}` and throws
+    // on a name already `in` it. A name declared twice, or one `{}` inherits,
+    // fails every prove, matched or not.
+    const groups = new Map<string, number>();
+    let unreadable = false;
+    for (const [index, match] of policy.responseMatches.entries()) {
       if (match.type !== 'regex') {
         continue;
       }
       const names = re2GroupNames(match.value);
       if (names === undefined) {
-        // RE2 refused the regex: refineRe2 reports it, or it sits at RE2's size
-        // limit (see re2GroupNames). A slot error would blame a group the regex
-        // may declare; the attest-time slot check still covers this policy.
-        return;
+        unreadable = true;
+        // A refused regex is reported by refineRe2. One that compiles sits at
+        // RE2's size limit (see re2GroupNames): its groups are unknown, so the
+        // policy is refused rather than let an unchecked name reach the witness.
+        if (re2CompileError(match.value) === undefined) {
+          context.addIssue({
+            code: 'custom',
+            message:
+              "regex is too close to RE2's size limit for its named groups to be read; shorten it",
+            path: ['responseMatches', index, 'value'],
+          });
+        }
+        continue;
       }
       for (const name of names) {
-        groups.add(name);
+        const first = groups.get(name);
+        if (name in {}) {
+          context.addIssue({
+            code: 'custom',
+            message: `group '${name}' is an Object.prototype property, which the witness refuses`,
+            path: ['responseMatches', index, 'value'],
+          });
+        } else if (first !== undefined) {
+          context.addIssue({
+            code: 'custom',
+            message: `group '${name}' is already declared by response match ${first}`,
+            path: ['responseMatches', index, 'value'],
+          });
+        }
+        if (first === undefined) {
+          groups.set(name, index);
+        }
       }
+    }
+    // A slot is read from a disclosed value keyed by its name, so a slot no
+    // regex group names is never certifiable. A refused regex may declare the
+    // slot's group, so its policy skips this check; the attest-time slot check
+    // still covers it.
+    if (unreadable) {
+      return;
     }
     for (const [index, slot] of policy.slots.entries()) {
       if (!groups.has(slot.name)) {
@@ -593,7 +627,12 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
  * dApp guide's "Regex engine"); parsing throws if the native `re2` module does
  * not load. Every slot `name` must be declared as a named group by a `regex`
  * match, so the slot has a disclosed value to read; a `contains` match and a
- * redaction regex declare no groups. `bodyPolicy` is required; a pin is 32
+ * redaction regex declare no groups. A group name may be declared by only one
+ * `regex` match, and cannot be one a plain object inherits (`name in {}`, such
+ * as `constructor` or `__proto__`): the witness refuses both on every prove.
+ * A `regex` match so close to RE2's size limit that its groups cannot be read
+ * is refused too.
+ * `bodyPolicy` is required; a pin is 32
  * bytes and not the empty body's hash. Every `allowedHosts` entry must already
  * be in canonical WHATWG host form (up to ASCII case, one trailing dot and
  * explicit `:443`), with an optional port in 1–65535; any other spelling `URL`

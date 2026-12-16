@@ -186,7 +186,11 @@ carry exactly the policy's or the client refuses before any witness is
 contacted. A slot is certifiable only when a `responseMatches` group extracted
 it from a revealed slice, so name the slot exactly like the group. The policy
 schema refuses a slot `name` that no `regex` match declares as a named group; a
-`contains` match and a redaction regex declare no groups.
+`contains` match and a redaction regex declare no groups. The witness gathers
+every `regex` match's groups into one plain object, so the schema also refuses
+a group name that a second `regex` match declares again, and one a plain object
+already has, such as `constructor`, `toString` or `__proto__` (`name in {}`).
+The witness refuses both on every prove, whether or not a slot reads the group.
 
 Put a per-user URL in the request as a concrete URL
 (`https://example.com/user/42`), never as a Reclaim `{{param}}` template.
@@ -295,7 +299,8 @@ regex does not compile under RE2: invalid perl operator: (?=
 
 Write policy regexes in [RE2 syntax](https://github.com/google/re2/wiki/Syntax).
 It has no lookaround and no backreferences, and a counted repeat is at most
-1000.
+1000. The schema also refuses a `regex` match that compiles only just under
+RE2's size limit, because it cannot read that regex's named groups.
 
 ### Body policy
 

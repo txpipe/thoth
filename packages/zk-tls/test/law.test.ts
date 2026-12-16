@@ -10,6 +10,7 @@ import {
   assertEvidenceMatchesPolicy,
   claimRequestOf,
   deriveClaimFromEvidence,
+  lookupDisclosedValue,
   type ProviderClaimData,
   parseDisclosedValue,
   parsedEvidenceView,
@@ -30,6 +31,7 @@ import {
   assertClaimMatchesSubject,
 } from '@txpipe/thoth-zk-tls/attestor';
 import { describe, expect, it } from 'vitest';
+import { ZodError } from 'zod';
 import { disclosureRules, disclosureRulesOf } from './helpers/helper.js';
 
 /** The app id every claim in this suite is for. */
@@ -73,6 +75,24 @@ const verifiedOf = (
   attestorAddress: '0xc340fc267cacbb9e3101adced0c7728f7e63b63d',
   disclosedValues,
 });
+
+const expectPrototypeGroupError = (fn: () => unknown, name: string): void => {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(ZodError);
+  if (caught instanceof ZodError) {
+    expect(caught.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['responseMatches', 0, 'value'],
+        message: expect.stringContaining(name),
+      }),
+    );
+  }
+};
 
 describe('zkFetchPolicySchema disclosure rules', () => {
   const policyWith = (rules: Pick<ZkFetchPolicy, 'responseMatches' | 'responseRedactions'>) => ({
@@ -219,6 +239,172 @@ describe('zkFetchPolicySchema slot groups', () => {
         ['responseMatches', 0, 'value'],
       ]);
     }
+  });
+});
+
+describe('zkFetchPolicySchema response match group names', () => {
+  const policyWith = (
+    name: string,
+    responseMatches: ZkFetchPolicy['responseMatches'],
+    responseRedactions: ZkFetchPolicy['responseRedactions'] = [],
+  ) => ({
+    allowedHosts: ['api.github.com'],
+    slots: [{ slot: 0, name, parse: 'int' }],
+    bodyPolicy: 'ignored',
+    responseMatches,
+    responseRedactions,
+  });
+  const regex = (value: string) => ({ type: 'regex' as const, value });
+  const contains = (value: string) => ({ type: 'contains' as const, value });
+
+  const expectGroupIssue = (
+    parsed: ReturnType<typeof zkFetchPolicySchema.safeParse>,
+    matchIndex: number,
+    group: string,
+  ) => {
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues).toContainEqual(
+        expect.objectContaining({
+          path: ['responseMatches', matchIndex, 'value'],
+          message: expect.stringContaining(group),
+        }),
+      );
+    }
+  };
+
+  it('refuses a group name declared by two regex matches, reporting the second match', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [regex('"a":(?<balance>\\d+)'), regex('"b":(?<balance>\\d+)')]),
+    );
+    expectGroupIssue(parsed, 1, 'balance');
+    if (!parsed.success) {
+      expect(parsed.error.issues.map((issue) => issue.path)).not.toContainEqual([
+        'responseMatches',
+        0,
+        'value',
+      ]);
+    }
+  });
+
+  it('reports a duplicate group on the second regex match index across intervening matches', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('"a":(?<balance>\\d+)'),
+        contains('ok'),
+        regex('"other":(?<score>\\d+)'),
+        regex('"b":(?<balance>\\d+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 3, 'balance');
+    if (!parsed.success) {
+      for (const index of [0, 1, 2]) {
+        expect(parsed.error.issues.map((issue) => issue.path)).not.toContainEqual([
+          'responseMatches',
+          index,
+          'value',
+        ]);
+      }
+    }
+  });
+
+  it('refuses a duplicate group name that no slot reads', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('"balance":(?<balance>\\d+),"tag":(?<tag>\\w+)'),
+        regex('"other":(?<tag>\\w+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 1, 'tag');
+  });
+
+  it('refuses a duplicate group even when one occurrence cannot match', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        regex('a^b(?<tag>\\w+)'),
+        regex('(?<tag>\\w+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 2, 'tag');
+  });
+
+  it('refuses a (?P<name> group that duplicates a (?<name> group', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [regex('"a":(?<balance>\\d+)'), regex('"b":(?P<balance>\\d+)')]),
+    );
+    expectGroupIssue(parsed, 1, 'balance');
+  });
+
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf'])(
+    'refuses Object.prototype group name %s',
+    (name) => {
+      const parsed = zkFetchPolicySchema.safeParse(
+        policyWith('balance', [regex(`(?<balance>\\d+)(?<${name}>\\w+)`)]),
+      );
+      expectGroupIssue(parsed, 0, name);
+    },
+  );
+
+  it('reports an Object.prototype group name at the declaring match index', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        contains('constructor'),
+        regex('(?P<toString>\\w+)'),
+      ]),
+    );
+    expectGroupIssue(parsed, 2, 'toString');
+    if (!parsed.success) {
+      for (const index of [0, 1]) {
+        expect(parsed.error.issues.map((issue) => issue.path)).not.toContainEqual([
+          'responseMatches',
+          index,
+          'value',
+        ]);
+      }
+    }
+  });
+
+  it.each(['myconstructor', 'constructorX', 'proto', 'toStringValue', 'my_hasOwnProperty'])(
+    'accepts a group name that merely contains a prototype property name: %s',
+    (name) => {
+      const parsed = zkFetchPolicySchema.safeParse(policyWith(name, [regex(`(?<${name}>\\d+)`)]));
+      expect(parsed.success).toBe(true);
+    },
+  );
+
+  it('accepts a contains match whose text looks like a duplicate or prototype group', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        contains('(?<balance>\\d+)'),
+        contains('(?<constructor>\\w+)'),
+      ]),
+    );
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts a redaction regex that repeats a match group or names a prototype property', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith(
+        'balance',
+        [regex('(?<balance>\\d+)')],
+        [{ regex: '(?<balance>\\d+)' }, { regex: '(?<constructor>\\w+)' }],
+      ),
+    );
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts group-like literal text in another regex match', () => {
+    const parsed = zkFetchPolicySchema.safeParse(
+      policyWith('balance', [
+        regex('(?<balance>\\d+)'),
+        regex('\\(?<balance>a\\)'),
+        regex('\\Q(?<constructor>\\E'),
+      ]),
+    );
+    expect(parsed.success).toBe(true);
   });
 });
 
@@ -376,6 +562,30 @@ describe('disclosedValuesOf via parsedEvidenceView', () => {
   });
 });
 
+describe('lookupDisclosedValue', () => {
+  it.each(['__proto__', 'constructor', 'toString'])(
+    'returns undefined for inherited Object.prototype property %s when not disclosed',
+    (name) => {
+      expect(lookupDisclosedValue({}, name)).toBeUndefined();
+    },
+  );
+
+  it('reads an own string property even when named __proto__', () => {
+    const direct = JSON.parse('{"__proto__":"ab"}') as Record<string, string>;
+    expect(lookupDisclosedValue(direct, '__proto__')).toBe('ab');
+    const disclosed = disclosedOf(
+      REQUEST,
+      JSON.parse('{"extractedParameters":{"__proto__":"ab"}}'),
+    );
+    expect(lookupDisclosedValue(disclosed, '__proto__')).toBe('ab');
+  });
+
+  it('ignores own properties whose value is not a string', () => {
+    const disclosed = { count: 42 } as unknown as Record<string, string>;
+    expect(lookupDisclosedValue(disclosed, 'count')).toBeUndefined();
+  });
+});
+
 describe('deriveClaimFromEvidence', () => {
   const policy = (slots: ZkFetchPolicy['slots']): ZkFetchPolicy => ({
     allowedHosts: ['api.github.com'],
@@ -491,41 +701,24 @@ describe('deriveClaimFromEvidence', () => {
   });
 
   it.each(['__proto__', 'constructor'])(
-    'signs a %s slot unpresent when nothing named it is disclosed',
+    'refuses a policy whose regex declares Object.prototype group %s',
     (name) => {
-      const claim = deriveClaimFromEvidence({
-        verified: verifiedOf(claimWith(REQUEST, {}), {}),
-        policy: policy([{ slot: 1, name, parse: 'bytes', optional: true }]),
-        appId: APP_ID,
-        holder: new Uint8Array(32).fill(0xc1),
-        valueSlots: 1,
-        byteSlots: 1,
-        windowStart: 1_786_122_944n,
-        windowEnd: 1_786_122_944n,
-      });
-      expect(claim.present).toEqual([false, false]);
-      expect(claim.byteValues).toEqual([new Uint8Array(32)]);
+      expectPrototypeGroupError(
+        () =>
+          deriveClaimFromEvidence({
+            verified: verifiedOf(claimWith(REQUEST, {}), {}),
+            policy: policy([{ slot: 1, name, parse: 'bytes', optional: true }]),
+            appId: APP_ID,
+            holder: new Uint8Array(32).fill(0xc1),
+            valueSlots: 1,
+            byteSlots: 1,
+            windowStart: 1_786_122_944n,
+            windowEnd: 1_786_122_944n,
+          }),
+        name,
+      );
     },
   );
-
-  it('reads a disclosed value whose group is named __proto__', () => {
-    const disclosed = disclosedOf(
-      REQUEST,
-      JSON.parse('{"extractedParameters":{"__proto__":"ab"}}'),
-    );
-    const claim = deriveClaimFromEvidence({
-      verified: verifiedOf(claimWith(REQUEST, {}), disclosed),
-      policy: policy([{ slot: 1, name: '__proto__', parse: 'bytes' }]),
-      appId: APP_ID,
-      holder: new Uint8Array(32).fill(0xc1),
-      valueSlots: 1,
-      byteSlots: 1,
-      windowStart: 1_786_122_944n,
-      windowEnd: 1_786_122_944n,
-    });
-    expect(claim.present).toEqual([false, true]);
-    expect(claim.byteValues).toEqual([parseDisclosedValue('ab', 'bytes')]);
-  });
 
   it('throws when a policy slot exceeds the claim value count', () => {
     const verified = verifiedOf(claimWith(REQUEST, { extractedParameters: { a: '1' } }), {
@@ -745,24 +938,25 @@ describe('assertEvidenceMatchesPolicy', () => {
     }
   });
 
-  it('rejects a required __proto__ slot when nothing named it is disclosed', () => {
-    const rules = disclosureRules('__proto__');
-    const protoPolicy: ZkFetchPolicy = {
-      ...policy,
-      slots: [{ slot: 0, name: '__proto__', parse: 'bytes' }],
-      ...rules,
-    };
-    const evidence = verifiedOf(
-      claimWith(
-        { url: 'https://api.github.com/x', method: 'GET', body: '', ...rules },
-        { extractedParameters: {} },
-      ),
-      {},
-    );
-    expect(() => assertEvidenceMatchesPolicy(evidence, protoPolicy)).toThrow(
-      /did not disclose a parseable value/,
-    );
-  });
+  it.each(['__proto__', 'constructor'])(
+    'refuses a policy whose regex declares Object.prototype group %s',
+    (name) => {
+      const rules = disclosureRules(name);
+      const protoPolicy: ZkFetchPolicy = {
+        ...policy,
+        slots: [{ slot: 0, name, parse: 'bytes' }],
+        ...rules,
+      };
+      const evidence = verifiedOf(
+        claimWith(
+          { url: 'https://api.github.com/x', method: 'GET', body: '', ...rules },
+          { extractedParameters: {} },
+        ),
+        {},
+      );
+      expectPrototypeGroupError(() => assertEvidenceMatchesPolicy(evidence, protoPolicy), name);
+    },
+  );
 
   it('accepts an https claim against an allowlisted host', () => {
     expect(assertEvidenceMatchesPolicy(verified('https://api.github.com/repos/x'), policy)).toBe(
