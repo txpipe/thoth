@@ -299,7 +299,8 @@ regex does not compile under RE2: invalid perl operator: (?=
 
 Write policy regexes in [RE2 syntax](https://github.com/google/re2/wiki/Syntax).
 It has no lookaround and no backreferences, and a counted repeat is at most
-1000.
+1000. The schema also refuses a `regex` match that compiles only just under
+RE2's size limit, because it cannot read that regex's named groups.
 
 ### Body policy
 

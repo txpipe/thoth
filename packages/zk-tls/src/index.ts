@@ -564,9 +564,18 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
       }
       const names = re2GroupNames(match.value);
       if (names === undefined) {
-        // RE2 refused the regex: refineRe2 reports it, or it sits at RE2's size
-        // limit (see re2GroupNames).
         unreadable = true;
+        // A refused regex is reported by refineRe2. One that compiles sits at
+        // RE2's size limit (see re2GroupNames): its groups are unknown, so the
+        // policy is refused rather than let an unchecked name reach the witness.
+        if (re2CompileError(match.value) === undefined) {
+          context.addIssue({
+            code: 'custom',
+            message:
+              "regex is too close to RE2's size limit for its named groups to be read; shorten it",
+            path: ['responseMatches', index, 'value'],
+          });
+        }
         continue;
       }
       for (const name of names) {
@@ -621,6 +630,8 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
  * redaction regex declare no groups. A group name may be declared by only one
  * `regex` match, and cannot be one a plain object inherits (`name in {}`, such
  * as `constructor` or `__proto__`): the witness refuses both on every prove.
+ * A `regex` match so close to RE2's size limit that its groups cannot be read
+ * is refused too.
  * `bodyPolicy` is required; a pin is 32
  * bytes and not the empty body's hash. Every `allowedHosts` entry must already
  * be in canonical WHATWG host form (up to ASCII case, one trailing dot and

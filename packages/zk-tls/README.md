@@ -107,7 +107,7 @@ What the attestor checks before signing:
 - The signed request body carries no `*` and satisfies the policy's [body policy](https://github.com/txpipe/thoth/blob/main/packages/zk-tls/docs/dapp-integration.md#body-policy).
 - The policy's regexes compile under RE2, the engine the prover runs them with ([Regex engine](https://github.com/txpipe/thoth/blob/main/packages/zk-tls/docs/dapp-integration.md#regex-engine)).
 - Every slot `name` is declared as a named group by one of the policy's `regex` matches, as RE2 reads the regex, so a slot that could never be disclosed fails when the policy is parsed.
-- No group name is declared by two `regex` matches or is a name a plain object already has (`constructor`, `__proto__`, …), since the witness refuses both on every prove ([Building the request](https://github.com/txpipe-shop/thoth/blob/main/packages/zk-tls/docs/dapp-integration.md#building-the-request)).
+- No group name is declared by two `regex` matches or is a name a plain object already has (`constructor`, `__proto__`, …), since the witness refuses both on every prove ([Building the request](https://github.com/txpipe/thoth/blob/main/packages/zk-tls/docs/dapp-integration.md#building-the-request)).
 - The disclosure rules the witness signed equal the policy's, so a slot cannot be pointed at a different field than the policy intends. Array order, the order of a rule's keys, empty redaction keys and an absent array are inert; every other difference, including Reclaim's `invert` and `hash`, rejects.
 - Every required slot is certifiable: disclosed and parseable under its rule and `length` pin. An optional slot that is absent or unparseable is signed unpresent.
 - The witness's observation time falls inside the proposed window, bounds included.
