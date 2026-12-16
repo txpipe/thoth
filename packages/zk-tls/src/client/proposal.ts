@@ -226,7 +226,22 @@ export const bindRequestToClaimContext = (
   request: ZkFetchRequest,
   policy: ZkFetchPolicy,
   binding: ZkFetchProveOptions,
-): ZkFetchRequest => bindRequestToParsedClaimContext(request, parseZkFetchPolicy(policy), binding);
+): ZkFetchRequest => {
+  // Checked before the parse too, so a refused request compiles no policy regex.
+  assertNoClaimContextKey(request);
+  return bindRequestToParsedClaimContext(request, parseZkFetchPolicy(policy), binding);
+};
+
+/**
+ * Refuse a request whose context already sets {@link ZK_FETCH_CLAIM_CONTEXT_KEY}.
+ *
+ * @throws if the request's context sets the key.
+ */
+const assertNoClaimContextKey = (request: ZkFetchRequest): void => {
+  if (request.context != null && Object.hasOwn(request.context, ZK_FETCH_CLAIM_CONTEXT_KEY)) {
+    throw new Error(`request context cannot set ${ZK_FETCH_CLAIM_CONTEXT_KEY}`);
+  }
+};
 
 /**
  * {@link bindRequestToClaimContext} under a policy already parsed.
@@ -239,9 +254,7 @@ export const bindRequestToParsedClaimContext = (
   parsed: ParsedZkFetchPolicy,
   binding: ZkFetchProveOptions,
 ): ZkFetchRequest => {
-  if (request.context != null && Object.hasOwn(request.context, ZK_FETCH_CLAIM_CONTEXT_KEY)) {
-    throw new Error(`request context cannot set ${ZK_FETCH_CLAIM_CONTEXT_KEY}`);
-  }
+  assertNoClaimContextKey(request);
   const { holder, windowStart, windowEnd } = binding;
   const digest = parsed.claimContextDigestOf({
     request: signedSubjectOf(request),
@@ -310,8 +323,15 @@ export const attestWith = async <V extends number, PK, S>(
 ): Promise<ZkFetchCollectedAttestation<V, PK, S>> => {
   const { trusted, transport, verifier, policy } = config;
   // The attestor re-parses these with its own schemas, which accept the
-  // already-parsed shapes; only the schemas' input types are looser.
-  const input = { policy, evidence, claim } as unknown as ZkFetchAttestationInput;
+  // already-parsed shapes; only the schemas' input types are looser. The
+  // transport gets its own copy of the policy: the client's checks read one
+  // parse, so a transport that changed the shared policy would send later
+  // witnesses and attestors rules those checks do not enforce.
+  const input = {
+    policy: structuredClone(policy),
+    evidence,
+    claim,
+  } as unknown as ZkFetchAttestationInput;
   const attestation = await transport.request(member.attestor, input);
   return resolveAttestation({ trusted, member, attestation, verifier, expectedClaim: claim });
 };

@@ -228,7 +228,8 @@ const runAttempt = async <V extends number, PK, S>(
  *
  * Starts `threshold` attempts at once, and a spare only when the attempts in
  * flight cannot bring any message to the threshold any more. Every step reads
- * `parsed`, the parse of `config.policy`, so no attempt parses the policy again.
+ * `parsed`, so no attempt parses the policy again; `config.policy` must be
+ * `parsed.policy`.
  *
  * @returns the first message to reach the threshold, attestations sorted by registry slot.
  * @throws {@link ZkFetchThresholdError} if the options are invalid, the request
@@ -248,7 +249,7 @@ export const collectThreshold = async <V extends number, PK, S>(
   let snapshot: ZkFetchRequest;
   try {
     snapshot = bindRequestToParsedClaimContext(
-      bindRequestToPolicy(request, config.policy),
+      bindRequestToPolicy(request, parsed.policy),
       parsed,
       options,
     );

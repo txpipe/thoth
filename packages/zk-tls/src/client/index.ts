@@ -322,9 +322,20 @@ export const zkFetchClient = {
     // Same guard `deriveClaimFromEvidence` enforces later; fail at init
     // instead of on the first `attest()`.
     assertPolicySlotsInRange(checkedPolicy, valueSlots, byteSlots);
+    // The fields init checked, read once: a caller that changes `config` later
+    // changes neither `collect` nor `proveReq`.
+    const checkedConfig: ZkFetchClientConfig<V, PK, S> = Object.freeze({
+      trusted,
+      transport,
+      verifier,
+      policy: checkedPolicy,
+      appId,
+      valueSlots,
+      byteSlots,
+      provers,
+    });
     return {
-      collect: (request, options) =>
-        collectThreshold({ ...config, policy: checkedPolicy }, parsed, request, options),
+      collect: (request, options) => collectThreshold(checkedConfig, parsed, request, options),
       proveReq: async (request, options): Promise<ZkFetchClientProof<V, PK, S>> => {
         const binding = proveOptionsSchema.parse(options);
         const signedRequest = bindRequestToParsedClaimContext(
