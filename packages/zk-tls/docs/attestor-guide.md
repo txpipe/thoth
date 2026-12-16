@@ -91,7 +91,9 @@ before signing:
    the values the witness disclosed.
 3. `assertEvidenceMatchesPolicy(verified, policy)` refuses a signed url, body,
    `geoLocation` or `proxySessionId` that carries a `{{param}}` template, and a
-   signed URL that contains `*` or whose host parses to one (see
+   signed URL that contains `*` or whose host parses to one, contains `#` or
+   more than one `?`, has a brace in its path, or spells its query differently
+   from URL parsing (see
    [Building the request](dapp-integration.md#building-the-request)), checks
    the attested URL against the host allowlist, checks the signed request body
    against the policy's required [body policy](dapp-integration.md#body-policy),

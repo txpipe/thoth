@@ -1238,11 +1238,12 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
 
 /**
  * Check evidence against the policy: the signed request carries no
- * `{{param}}` template or URL `*`, the attested URL is HTTPS on an allowed
- * host, the signed request body carries no `*` and satisfies the policy's body
- * mode, the signed disclosure rules equal the policy's canonical form, and
- * every required slot is certifiable. `responseText` is not witness-signed and
- * takes no part.
+ * `{{param}}` template, and its URL no `*`, `#`, second `?` or path brace and
+ * spells its query as URL parsing does; the attested URL is HTTPS on
+ * an allowed host, the signed request body carries no `*` and satisfies the
+ * policy's body mode, the signed disclosure rules equal the policy's canonical
+ * form, and every required slot is certifiable.
+ * `responseText` is not witness-signed and takes no part.
  *
  * The policy is parsed with {@link zkFetchPolicySchema} first, so a missing
  * `bodyPolicy` or the empty body's pin fails here rather than later.
@@ -1276,11 +1277,35 @@ export const assertEvidenceMatchesPolicy = (
   if (signedUrlText.includes('*')) {
     throw new Error('the signed request url cannot contain *');
   }
+  // Reclaim checks the sent query against the text between the signed URL's first and second
+  // `?`, keeping any `#`, while the subject hashes WHATWG's `search`, which runs to the end of the
+  // query and drops the fragment. A second `?` or a `#` makes the two differ, so the subject would
+  // bind bytes never sent or miss bytes sent. `%3F` and `%23` stay literal on both sides.
+  if (signedUrlText.includes('#')) {
+    throw new Error('the signed request url cannot contain #');
+  }
+  if (signedUrlText.indexOf('?') !== signedUrlText.lastIndexOf('?')) {
+    throw new Error('the signed request url cannot contain more than one ?');
+  }
   const url = new URL(parameters.url);
   // Host parsing decodes `%2A` and maps a full-width `＊` to `*`, and Reclaim compares the Host
   // header as text, so a `*` the raw check above misses still reaches the witness here.
   if (url.host.includes('*')) {
     throw new Error('the signed request url cannot contain *');
+  }
+  // Reclaim checks the sent request target against the parsed path with `%7B`/`%7D` decoded to
+  // braces, then the raw query text, while the subject hashes the parsed path and query. The
+  // parsed query is percent-encoded and drops control characters, so where it differs from the raw
+  // text, or a brace is decoded, the subject would bind bytes never sent or miss bytes sent.
+  if (/%7B|%7D/.test(url.pathname)) {
+    throw new Error('the signed request url path cannot contain { or }; write %7b or %7d');
+  }
+  const rawQuery = parameters.url.includes('?') ? (parameters.url.split('?')[1] ?? '') : '';
+  const witnessQuery = rawQuery === '' ? '' : `?${rawQuery}`;
+  if (witnessQuery !== url.search) {
+    throw new Error(
+      `the signed request url must spell its query as URL parsing does: ${url.search}`,
+    );
   }
   if (url.protocol !== 'https:') {
     throw new Error(`attested url must be https, got ${url.protocol}//`);

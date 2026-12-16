@@ -148,6 +148,34 @@ const checkStarredReceipt = (): unknown =>
     ctx: PROVIDER_CTX,
   });
 
+/** Build and verify an offline GET receipt pairing a signed URL with a sent request target. */
+const checkGetPathReceipt = (url: string, sentPath: string): unknown => {
+  const request = [
+    `GET ${sentPath} HTTP/1.1`,
+    'Host: httpbin.org',
+    'Connection: close',
+    'Accept-Encoding: identity',
+    '',
+  ].join('\r\n');
+  const pathReceipt = [
+    { sender: 'client', message: strToUint8Array(request) },
+    { sender: 'server', message: strToUint8Array(OFFLINE_RESPONSE) },
+  ] satisfies Transcript<Uint8Array>;
+  return providers.http.assertValidProviderReceipt({
+    clientVersion: CURRENT_ATTESTOR_VERSION,
+    receipt: pathReceipt,
+    params: {
+      url,
+      method: 'GET' as const,
+      body: '',
+      responseMatches: [{ type: 'regex' as const, value: '(?<data>.*)' }],
+      responseRedactions: [],
+    },
+    logger,
+    ctx: PROVIDER_CTX,
+  });
+};
+
 describe('Reclaim receipt check', () => {
   it('accepts a signed empty body when the request carries a body', () => {
     expect(() => checkReceipt('')).not.toThrow();
@@ -171,6 +199,21 @@ describe('Reclaim receipt check', () => {
   // redacted the sent path to, so the client and attestor refuse `*` in a signed URL.
   it('accepts a signed path of redaction markers for a redacted transcript', () => {
     expect(() => checkStarredReceipt()).not.toThrow();
+  });
+
+  // Reclaim reads only `url.split('?')[1]`, so a second `?` is ignored on the wire while
+  // WHATWG `url.search` includes it in the subject, leaving `?b=2` hashed without being sent.
+  it('accepts a signed URL with a second ? against a sent request carrying only the first query', () => {
+    expect(() => checkGetPathReceipt('https://httpbin.org/x?a=1?b=2', '/x?a=1')).not.toThrow();
+  });
+
+  // Reclaim does not strip `#` from `url.split('?')[1]`, while WHATWG drops the fragment from
+  // `url.search`, leaving `#f` (or `?b` after `#f`) sent on the wire without entering the subject.
+  it.each([
+    ['https://httpbin.org/x?a=1#f', '/x?a=1#f'],
+    ['https://httpbin.org/x#f?b', '/x?b'],
+  ])('accepts a signed URL containing # (%s) against the sent target %s', (signedUrl, sentPath) => {
+    expect(() => checkGetPathReceipt(signedUrl, sentPath)).not.toThrow();
   });
 });
 
