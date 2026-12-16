@@ -1238,10 +1238,11 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
 
 /**
  * Check evidence against the policy: the signed request carries no
- * `{{param}}` template, and its URL no `*`, `#` or second `?`; the attested
- * URL is HTTPS on an allowed host, the signed request body carries no `*` and
- * satisfies the policy's body mode, the signed disclosure rules equal the
- * policy's canonical form, and every required slot is certifiable.
+ * `{{param}}` template, and its URL no `*`, `#`, second `?` or path brace and
+ * spells its path and query as URL parsing does; the attested URL is HTTPS on
+ * an allowed host, the signed request body carries no `*` and satisfies the
+ * policy's body mode, the signed disclosure rules equal the policy's canonical
+ * form, and every required slot is certifiable.
  * `responseText` is not witness-signed and takes no part.
  *
  * The policy is parsed with {@link zkFetchPolicySchema} first, so a missing
@@ -1291,6 +1292,21 @@ export const assertEvidenceMatchesPolicy = (
   // header as text, so a `*` the raw check above misses still reaches the witness here.
   if (url.host.includes('*')) {
     throw new Error('the signed request url cannot contain *');
+  }
+  // Reclaim checks the sent request target against the parsed path with `%7B`/`%7D` decoded to
+  // braces, then the raw query text, while the subject hashes the parsed path and query, which
+  // percent-encode and drop control characters. Where the two spell the target differently, the
+  // subject would bind bytes never sent or miss bytes sent, so they must agree byte for byte.
+  if (/%7B|%7D/.test(url.pathname)) {
+    throw new Error('the signed request url path cannot contain { or }; write %7b or %7d');
+  }
+  const rawQuery = parameters.url.includes('?') ? (parameters.url.split('?')[1] ?? '') : '';
+  const witnessTarget = `${url.pathname}${rawQuery === '' ? '' : `?${rawQuery}`}`;
+  const subjectTarget = `${url.pathname}${url.search}`;
+  if (witnessTarget !== subjectTarget) {
+    throw new Error(
+      `the signed request url must spell its path and query as URL parsing does: ${subjectTarget}`,
+    );
   }
   if (url.protocol !== 'https:') {
     throw new Error(`attested url must be https, got ${url.protocol}//`);

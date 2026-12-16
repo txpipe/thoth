@@ -208,14 +208,19 @@ Reclaim compares byte for byte. The subject keeps that spelling, so pass the
 `%2A` form to `zkFetchSubjectOf` when you compute the subject hash your
 contract expects.
 
-The signed URL cannot contain `#` or a second `?`. The witness checks the sent
-request against the text between the URL's first and second `?`, fragment
-included, while the subject hashes the query up to the `#`, every later `?`
-included. With either character in the URL, the subject would name query text
-that was never sent or miss text that was. The client and the attestor refuse
-both, also when a tab or line break splits them. Write a literal `?` or `#` in
-the path or query as `%3F` or `%23`, which both sides compare byte for byte, and
-pass that form to `zkFetchSubjectOf` too.
+The signed URL cannot contain `#` or a second `?`, and its path and query must
+already be spelled the way URL parsing spells them. The witness checks the sent
+request against the URL's parsed path, with `%7B` and `%7D` decoded to braces,
+and the raw text between its first and second `?`, fragment included. The
+subject hashes the path and query as `URL` parses them: the query runs to the
+`#` with every later `?`, characters such as a space, `'`, `"`, `<`, `>` and
+non-ASCII are percent-encoded, and tabs, line breaks and trailing control
+characters are dropped. Wherever the two differ, the subject would name text
+that was never sent or miss text that was, so the client and the attestor
+refuse the URL, and the error names the spelling to write. Write a literal `?`
+or `#` as `%3F` or `%23`, a space as `%20`, and a brace in the path as `%7b` or
+`%7d` in lowercase, since the witness decodes only the uppercase form. Both
+sides compare these byte for byte; pass the same spelling to `zkFetchSubjectOf`.
 
 The subject hash binds the **signed** body. An empty body contributes
 `sha256('')` and does not bind the body the witness sent: the witness checks the
