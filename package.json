@@ -39,10 +39,10 @@
     "zk"
   ],
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@changesets/cli": "3.1.0",
+    "@biomejs/biome": "^2.6.11",
+    "@changesets/cli": "3.2.0",
     "@midnight-ntwrk/compact-runtime": "0.21.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "husky": "^9.1.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
