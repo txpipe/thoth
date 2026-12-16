@@ -17,6 +17,13 @@ import {
   type CardanoSlot,
 } from './policy.js';
 
+/** Throw when a runtime policy reaches a `switch` arm that no variant handles. */
+export const unsupportedPolicyKind = (policy: never): never => {
+  throw new Error(
+    `unsupported cardano policy kind: ${String((policy as { kind?: unknown })?.kind)}`,
+  );
+};
+
 /** Whether `evidence` carries the output locator fields and no mint locator fields. */
 export const isOutputEvidence = (
   evidence: CardanoObservedEvidence,

@@ -13,7 +13,6 @@ import {
   cardanoAddressHashOf,
   HEX_56,
   HEX_64,
-  HEX_ASSET_NAME,
   MAX_UINT32,
   MAX_UINT64,
 } from '../bytes.js';
@@ -80,12 +79,13 @@ export type NativeAsset = AssetClass & {
   quantity: bigint;
 };
 
+/** The output asset name as lowercase hex: up to 64 characters. */
+const HEX_NAME = /^[0-9a-f]{0,64}$/;
+
 /** Runtime validator for one {@link AssetClass}. */
 const assetClassSchema = z.strictObject({
   policyId: z.string().regex(HEX_56, 'expected 56 lowercase hex characters'),
-  assetName: z
-    .string()
-    .regex(HEX_ASSET_NAME, 'expected up to 64 lowercase hex characters (even length)'),
+  assetName: z.string().regex(HEX_NAME, 'expected up to 64 lowercase hex characters'),
 });
 
 /**

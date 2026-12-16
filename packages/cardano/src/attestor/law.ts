@@ -18,6 +18,7 @@ import {
   isMintObservation,
   isOutputEvidence,
   isOutputObservation,
+  unsupportedPolicyKind,
 } from '../verify.js';
 
 /**
@@ -69,12 +70,8 @@ export const createCardanoDefinition = (): CardanoDefinition =>
           });
           return;
         }
-        default: {
-          const _exhaustive: never = input.policy;
-          throw new Error(
-            `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
-          );
-        }
+        default:
+          return unsupportedPolicyKind(input.policy);
       }
     },
     message: (claim: Claim<number, number>): FlatMessage => claimToMessage(claim),

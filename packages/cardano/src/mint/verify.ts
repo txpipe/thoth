@@ -1,5 +1,5 @@
-// The mint and burn variants' checks: the proposal must say exactly what the
-// observation shows. The attestor runs them all; the client runs the first two.
+// Mint and burn checks: pre-read locator-pin check plus full observation
+// verification (the client runs the pin check and the first two read checks).
 
 import type { AttestationInput } from '@txpipe/thoth-core';
 import type { Claim } from '@txpipe/thoth-core/claim';

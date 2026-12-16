@@ -23,6 +23,7 @@ import {
   type OutputPolicy,
 } from '../index.js';
 import { checkMintLocatorMatchesPolicy } from '../mint/verify.js';
+import { unsupportedPolicyKind } from '../verify.js';
 import { createCardanoDefinition } from './law.js';
 
 export type { CardanoDefinition };
@@ -76,12 +77,8 @@ const readEventFor = async (
       const observation = cardanoMintObservationSchema.parse(await readMint(locator));
       return { policy, evidence: { ...locator, observation }, observation };
     }
-    default: {
-      const _exhaustive: never = policy;
-      throw new Error(
-        `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
-      );
-    }
+    default:
+      return unsupportedPolicyKind(policy);
   }
 };
 

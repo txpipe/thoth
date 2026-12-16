@@ -97,9 +97,9 @@ Put the variant's checks in `verify.ts` as small functions, then compose them in
 3. The event's block sits at least `confirmationDepth` blocks below the read tip.
 4. The proposed claim is exactly the claim the observation derives: version `1`, the policy's hash, the block-time window, the subject hash, the salt, the values, the byte values and the `present` flags.
 
-The client runs the first two checks on its own read before it contacts any attestor, so a wrong event fails fast with that reason. Depth stays the attestor's alone, because the client's tip can differ from an attestor's without a fork.
+The client runs the first two checks on its own read before it contacts any attestor (and, when a variant's locator names a policy pin as `mint` and `burn` do, checks that pin before reading), so a wrong event fails fast with that reason. Depth stays the attestor's alone, because the client's tip can differ from an attestor's without a fork.
 
-`src/client/index.ts` dispatches those two read checks on `policy.kind`, beside the law's `verify`.
+`src/client/index.ts` dispatches those read checks on `policy.kind`, beside the law's `verify`.
 
 ## Register the variant
 
@@ -108,7 +108,7 @@ A variant is registered in six places.
 - `src/policy.ts`: add any new numeric or byte fact names to `CARDANO_FACTS` and `CARDANO_BYTE_FACTS`.
 - `src/index.ts`: add the schema to `cardanoPolicySchema` and the type to `CardanoPolicy`, and re-export the variant's public types and schemas. Widen the law-level unions (`CardanoLocator`, `CardanoObservation`, `CardanoObservedEvidence`, `cardanoEvidenceSchema`, `cardanoObservationSchema`), then add the variant's case to the `switch (policy.kind)` in `cardanoPolicyHashOf` and `deriveCardanoClaim`.
 - `src/attestor/law.ts`: add the variant's case to `createCardanoDefinition`'s `verify`, rejecting any cross-variant locator or observation mismatch.
-- `src/attestor/index.ts`: add an optional reader method to `CardanoReader` (if the variant introduces a new locator/observation shape) and add its case in `cardanoAttestor`'s `attest` dispatch so an unconfigured variant fails closed before reading.
+- `src/attestor/index.ts`: add an optional reader method to `CardanoReader` (if the variant introduces a new locator/observation shape) and add its case in `readEventFor` so an unconfigured variant (and any out-of-policy locator pin) fails closed before reading.
 - `src/client/index.ts`: map the variant in `CardanoLocatorFor` and `CardanoObservationFor`, and add its case in `collect` to validate the locator and observation and run its two read checks before contacting any attestor.
 - `src/dolos/index.ts`: add a `read<Variant>Observation` reader over the shared `readCardanoTx` and `readBlockContext` helpers and wire it into `createDolosReader`.
 

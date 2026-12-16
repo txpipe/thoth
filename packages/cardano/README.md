@@ -116,7 +116,7 @@ What the policy checks:
 What the attestor checks:
 
 - `cardanoAttestor` requires at least one reader method in `reader` at construction, and fails closed before reading when a request's variant has no configured reader.
-- Evidence matches the policy's variant (`OutputLocator` for `output`, `MintLocator` for `mint` and `burn`) and is strict; an `observation` key or cross-variant fields are refused before the attestor reads anything.
+- Evidence matches the policy's variant (`OutputLocator` for `output`, `MintLocator` for `mint` and `burn`) and is strict; an `observation` key, cross-variant fields, or a mint/burn locator outside `policy.asset` are refused before the attestor reads anything.
 - For `output`, the observed output's `txHash` and `outputIndex` equal the locator, its `address` and `networkMagic` equal the policy, and any pinned `asset` is present.
 - For `mint` and `burn`, the observed mint's `txHash`, `policyId`, and `assetName` equal the locator, its `policyId` (and `assetName` when pinned) and `networkMagic` equal the policy, and its signed quantity matches the variant (`quantity > 0` for `mint`, `quantity < 0` for `burn`, with `|quantity| <= 2^64 - 1`).
 - `readMintObservation` fails closed if `tx.mint` has zero matches for `(policyId, assetName)`, more than one entry for `(policyId, assetName)`, or a zero quantity.
@@ -127,7 +127,7 @@ What the attestor checks:
 What the client checks:
 
 - `cardanoClient.init` statically narrows `read` and `collect` to the policy variant's locator and observation types.
-- It reads the event once and checks its own read against the locator and the policy before it asks any attestor, so a wrong event or cross-variant mismatch fails fast with that reason.
+- It validates the locator (and for `mint` and `burn`, checks `policy.asset` before reading), reads the event once, and checks its own read against the locator and the policy before it asks any attestor, so a wrong event or cross-variant mismatch fails fast with that reason.
 - It does not check depth: that is the attestors' alone, since two tips can differ without a fork.
 - A collection returns as soon as the threshold signs, reports each failed attestor with a safe reason (`attestation` or `timeout`, never remote error text), bounds its own read by the deadline, and bounds each attempt by `attestorTimeoutMs` and the deadline.
 

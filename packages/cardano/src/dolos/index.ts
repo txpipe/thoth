@@ -142,6 +142,10 @@ const int64Of = (coin: cardano.BigInt | undefined, what: string): bigint => {
 
 /** Read a non-negative uint64 amount from the UTxO-RPC `BigInt` oneof. */
 const uint64Of = (coin: cardano.BigInt | undefined, what: string): bigint => {
+  // Reject every bigNInt (including zero-magnitude 0x00) on unsigned fields.
+  if (coin?.bigInt.case === 'bigNInt') {
+    throw new Error(`${what} is negative`);
+  }
   const value = int64Of(coin, what);
   if (value < 0n) {
     throw new Error(`${what} ${value} is negative`);

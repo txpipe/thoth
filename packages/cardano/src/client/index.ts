@@ -41,6 +41,7 @@ import {
 } from '../mint/verify.js';
 import { checkLocatorMatchesObservation, checkObservationMatchesPolicy } from '../output/verify.js';
 import { assertPolicySlotsInRange } from '../policy.js';
+import { unsupportedPolicyKind } from '../verify.js';
 
 /** A claim this kind signs: the standard claim, with numeric and byte slots. */
 export type CardanoClaim = Claim<number, number>;
@@ -156,8 +157,8 @@ export interface CardanoClient<PK, S, L extends CardanoLocator = CardanoLocator>
    * @throws {@link CardanoThresholdError} if the options are invalid, the
    *   deadline expires, or the candidates run out before the threshold.
    * @throws `ZodError` if the locator or the read fails its schema.
-   * @throws if the read does not match the locator or the policy, or the claim
-   *   derivation fails.
+   * @throws if the locator is outside the policy's asset pin, the read does
+   *   not match the locator or the policy, or the claim derivation fails.
    */
   collect(locator: L, options: CardanoCollectOptions): Promise<CardanoAttestment<PK, S>>;
 }
@@ -374,12 +375,8 @@ export const cardanoClient = {
             checked = { policy, observation };
             break;
           }
-          default: {
-            const _exhaustive: never = policy;
-            throw new Error(
-              `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
-            );
-          }
+          default:
+            return unsupportedPolicyKind(policy);
         }
         const claim = cardanoClaimSchema.parse(
           deriveCardanoClaim({

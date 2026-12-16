@@ -56,19 +56,21 @@ import {
   CARDANO_FACTS,
   CARDANO_LAW,
   CARDANO_NETWORKS,
+  type CardanoBlock,
   type CardanoByteFact,
   type CardanoFact,
   type CardanoNetwork,
   type CardanoPolicyBase,
   type CardanoSlot,
 } from './policy.js';
-import { isMintObservation, isOutputObservation } from './verify.js';
+import { isMintObservation, isOutputObservation, unsupportedPolicyKind } from './verify.js';
 
 export type {
   AssetClass,
   BurnFact,
   BurnPolicy,
   BurnSlot,
+  CardanoBlock,
   CardanoByteFact,
   CardanoFact,
   CardanoNetwork,
@@ -285,11 +287,7 @@ export const deriveCardanoClaim = (options: DeriveCardanoClaimOptions): Claim<nu
         policy: options.policy,
         observation: options.observation,
       });
-    default: {
-      const _exhaustive: never = options.policy;
-      throw new Error(
-        `unsupported cardano policy kind: ${String((_exhaustive as { kind?: unknown })?.kind)}`,
-      );
-    }
+    default:
+      return unsupportedPolicyKind(options.policy);
   }
 };
