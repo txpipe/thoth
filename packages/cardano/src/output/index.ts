@@ -11,36 +11,59 @@ import {
   bytes32OfText,
   bytes32OfUint32,
   cardanoAddressHashOf,
+  HEX_56,
   HEX_64,
   MAX_UINT32,
+  MAX_UINT64,
 } from '../bytes.js';
 import {
   addressSchema,
   assertPolicySlotsInRange,
-  CARDANO_FACTS,
-  CARDANO_NETWORKS,
-  type CardanoByteFact,
-  type CardanoNumericFact,
+  type CardanoBlock,
   type CardanoPolicyBase,
-  type CardanoSlot,
+  cardanoObservationBaseShape,
+  cardanoPolicyBaseShape,
   checkAddressMatchesNetwork,
   checkNetworkMagic,
   checkSlotIndicesDistinct,
   checkSlotNamesDistinct,
   hashParsedCardanoPolicy,
   isCardanoByteFact,
-  MAX_NETWORK_MAGIC,
   slotIndexSchema,
 } from '../policy.js';
 
-/** The largest uint64, the bound of a lovelace amount and an asset quantity. */
-const MAX_UINT64 = 2n ** 64n - 1n;
+/** The numeric facts the output variant measures. */
+const OUTPUT_NUMERIC_FACTS = [
+  'blockTime',
+  'slot',
+  'blockNumber',
+  'lovelace',
+  'outputIndex',
+  'assetQuantity',
+] as const;
 
-/** The minting policy id as lowercase hex: 28 bytes. */
-const HEX_56 = /^[0-9a-f]{56}$/;
+/** The byte facts the output variant measures. */
+const OUTPUT_BYTE_FACTS = ['txHash', 'blockHash', 'addressHash'] as const;
 
-/** The asset name as lowercase hex: 0 to 32 bytes. */
-const HEX_NAME = /^[0-9a-f]{0,64}$/;
+/** The facts an output policy can measure. */
+export const OUTPUT_FACTS = [...OUTPUT_NUMERIC_FACTS, ...OUTPUT_BYTE_FACTS] as const;
+
+/** One numeric fact of an output event. */
+type OutputNumericFact = (typeof OUTPUT_NUMERIC_FACTS)[number];
+
+/** One byte fact of an output event. */
+type OutputByteFact = (typeof OUTPUT_BYTE_FACTS)[number];
+
+/** One measurable fact of an output event. */
+export type OutputFact = (typeof OUTPUT_FACTS)[number];
+
+/** One claim-slot binding for an output policy. */
+export type OutputSlot = {
+  /** Index into the claim's value slots: numeric `0..V-1`, byte `V..V+W-1`. */
+  slot: number;
+  /** The output fact to measure into `slot`. */
+  name: OutputFact;
+};
 
 /** The class of one native asset: the minting policy id and the asset name. */
 export type AssetClass = {
@@ -55,6 +78,9 @@ export type NativeAsset = AssetClass & {
   /** The quantity, a uint64. */
   quantity: bigint;
 };
+
+/** The output asset name as lowercase hex: up to 64 characters. */
+const HEX_NAME = /^[0-9a-f]{0,64}$/;
 
 /** Runtime validator for one {@link AssetClass}. */
 const assetClassSchema = z.strictObject({
@@ -76,28 +102,26 @@ export type OutputPolicy = CardanoPolicyBase & {
    * output to carry it, and `assetQuantity` may be measured.
    */
   asset?: AssetClass;
-  slots: readonly CardanoSlot[];
+  slots: readonly OutputSlot[];
 };
 
-/** Runtime validator for one {@link CardanoSlot}. */
+/** Runtime validator for one {@link OutputSlot}. */
 const outputSlotSchema = z.strictObject({
   slot: slotIndexSchema,
-  name: z.enum(CARDANO_FACTS),
+  name: z.enum(OUTPUT_FACTS),
 });
 
 /** Runtime validator for {@link OutputPolicy}. */
 export const cardanoOutputPolicySchema = z
   .strictObject({
-    network: z.enum(CARDANO_NETWORKS),
-    networkMagic: z.number().int().min(1).max(MAX_NETWORK_MAGIC),
-    confirmationDepth: z.number().int().nonnegative(),
+    ...cardanoPolicyBaseShape,
     address: addressSchema,
     kind: z.literal('output'),
     asset: assetClassSchema.optional(),
     slots: z
       .array(outputSlotSchema)
       .min(1)
-      .max(CARDANO_FACTS.length)
+      .max(OUTPUT_FACTS.length)
       .superRefine((slots, context) => {
         checkSlotIndicesDistinct(slots, context);
         checkSlotNamesDistinct(slots, context);
@@ -159,16 +183,7 @@ export interface OutputObservation {
   networkMagic: number;
   /** The node's tip height at read time. */
   tipBlockNumber: number;
-  block: {
-    /** The block hash, 64 lowercase hex characters. */
-    hash: string;
-    /** The block's absolute slot. */
-    slot: number;
-    /** The block's height. */
-    blockNumber: number;
-    /** The block's Unix time in seconds. */
-    time: number;
-  };
+  block: CardanoBlock;
   output: {
     /** The transaction hash, 64 lowercase hex characters. */
     txHash: string;
@@ -188,16 +203,7 @@ export interface OutputObservation {
  * returns an unexpected field fails instead of silently dropping it.
  */
 export const cardanoOutputObservationSchema: z.ZodType<OutputObservation> = z.strictObject({
-  networkMagic: z.number().int().min(0).max(MAX_NETWORK_MAGIC),
-  tipBlockNumber: z.number().int().nonnegative(),
-  block: z.strictObject({
-    hash: z.string().regex(HEX_64, 'expected 64 lowercase hex characters'),
-    // No transaction lives in the genesis block, so a zero slot or height is a
-    // field the reader left unset; as a height it would pass any depth check.
-    slot: z.number().int().positive(),
-    blockNumber: z.number().int().positive(),
-    time: z.number().int().nonnegative(),
-  }),
+  ...cardanoObservationBaseShape,
   output: z.strictObject({
     txHash: z.string().regex(HEX_64, 'expected 64 lowercase hex characters'),
     outputIndex: outputIndexSchema,
@@ -347,7 +353,7 @@ export const deriveOutputClaim = (options: {
   const present = Array.from({ length: valueSlots + byteSlots }, () => false);
   const values = Array.from({ length: valueSlots }, () => 0n);
   const byteValues: Uint8Array[] = Array.from({ length: byteSlots }, () => new Uint8Array(32));
-  const numericFactValues: Record<CardanoNumericFact, number | bigint> = {
+  const numericFactValues: Record<OutputNumericFact, number | bigint> = {
     blockTime: block.time,
     slot: block.slot,
     blockNumber: block.blockNumber,
@@ -357,7 +363,7 @@ export const deriveOutputClaim = (options: {
     // can reach a claim, and the policy schema rejects the combination.
     assetQuantity: policy.asset === undefined ? 0n : assetQuantityOf(policy.asset, output.assets),
   };
-  const byteFactValues: Record<CardanoByteFact, Uint8Array> = {
+  const byteFactValues: Record<OutputByteFact, Uint8Array> = {
     txHash: bytes32OfHex(output.txHash),
     blockHash: bytes32OfHex(block.hash),
     addressHash: cardanoAddressHashOf(output.address),
@@ -369,9 +375,9 @@ export const deriveOutputClaim = (options: {
       throw new Error("'assetQuantity' requires the 'asset' pin");
     }
     if (isCardanoByteFact(name)) {
-      byteValues[slot - valueSlots] = byteFactValues[name];
+      byteValues[slot - valueSlots] = byteFactValues[name as OutputByteFact];
     } else {
-      values[slot] = BigInt(numericFactValues[name]);
+      values[slot] = BigInt(numericFactValues[name as OutputNumericFact]);
     }
     present[slot] = true;
   }

@@ -1,13 +1,14 @@
 # Adding a variant
 
-A variant is one event shape `cardano@1` can describe, such as the `output` variant that exists today. Each variant is a folder under `src/` that supplies what differs for that shape; the law-level pieces stay shared.
+A variant is one event shape `cardano@1` can describe, such as `output`, `mint`, or `burn`. Each variant (or pair of related variants, such as `mint` and `burn` in `src/mint/`) lives in a folder under `src/` that supplies what differs for that shape; the law-level pieces stay shared.
 
-- `src/policy.ts`: the law tag, networks, `CardanoPolicyBase`, the fact and slot types (`CardanoFact`, `CardanoSlot`), the shared validators, and `hashParsedCardanoPolicy`.
-- `src/bytes.ts`: the 32-byte field encoders and `cardanoAddressHashOf`.
-- `src/index.ts`: the policy union and hash, the claim schema, `deriveCardanoClaim`, and the law-level locator and observation aliases.
-- `src/attestor/`: the law and the attestor instance.
+- `src/policy.ts`: the law tag, networks, `CardanoPolicyBase`, shared policy/observation base schemas, the fact and slot types (`CardanoFact`, `CardanoSlot`), the shared validators, and `hashParsedCardanoPolicy`.
+- `src/bytes.ts`: the 32-byte field encoders (`bytes32OfUint32`, `bytes32OfHex`, `bytes32OfText`, `bytes32OfPolicyId`) plus `cardanoAddressHashOf` and `cardanoAssetNameHashOf`.
+- `src/verify.ts`: the shared block-depth check, claim-equality check, and runtime variant guards.
+- `src/index.ts`: the policy union and hash, the claim schema, `deriveCardanoClaim`, and the law-level locator and observation unions.
+- `src/attestor/`: the law and the attestor instance (`CardanoReader`).
 
-Read `src/output/` beside this guide: it implements every piece below.
+Read `src/output/` and `src/mint/` beside this guide: they implement every piece below (`src/mint/` shares one folder across both `mint` and `burn`).
 
 ## What a variant provides
 
@@ -71,7 +72,7 @@ Validate it strictly, so a reader that returns a missing, extra or badly encoded
 
 The subject is the event's identity: the fields that make it unique on the chain.
 
-Encode each field as 32 bytes in the order the circuit struct declares. Build them with `bytes32OfUint32`, `bytes32OfHex` and `bytes32OfText`, and hash them with `subjectHashOf`. An app passes the fields as private input and recomputes `subjectHash` in-circuit, so the order and the encoding are both part of the contract ([ADR 0001](../../../docs/adr/0001-source-binding-by-in-circuit-subject-hash.md)). Use `cardanoAddressHashOf` to turn an address into the `addressHash` byte fact.
+Encode each field as 32 bytes in the order the circuit struct declares. Build them with `bytes32OfUint32`, `bytes32OfHex`, `bytes32OfPolicyId`, and `bytes32OfText`, and hash them with `subjectHashOf`. An app passes the fields as private input and recomputes `subjectHash` in-circuit, so the order and the encoding are both part of the contract ([ADR 0001](../../../docs/adr/0001-source-binding-by-in-circuit-subject-hash.md)). Use `cardanoAddressHashOf` for variable-length addresses and `cardanoAssetNameHashOf` for variable-length asset names.
 
 ## The salt
 
@@ -96,18 +97,20 @@ Put the variant's checks in `verify.ts` as small functions, then compose them in
 3. The event's block sits at least `confirmationDepth` blocks below the read tip.
 4. The proposed claim is exactly the claim the observation derives: version `1`, the policy's hash, the block-time window, the subject hash, the salt, the values, the byte values and the `present` flags.
 
-The client runs the first two checks on its own read before it contacts any attestor, so a wrong event fails fast with that reason. Depth stays the attestor's alone, because the client's tip can differ from an attestor's without a fork.
+The client runs the first two checks on its own read before it contacts any attestor (and, when a variant's locator names a policy pin as `mint` and `burn` do, checks that pin before reading), so a wrong event fails fast with that reason. Depth stays the attestor's alone, because the client's tip can differ from an attestor's without a fork.
 
-`src/client/index.ts` imports the output variant's two checks directly today, so a new variant extends that call beside the law's `verify`.
+`src/client/index.ts` dispatches those read checks on `policy.kind`, beside the law's `verify`.
 
 ## Register the variant
 
-A variant is registered in four places.
+A variant is registered in six places.
 
-- `src/index.ts`: add the schema to `cardanoPolicySchema` and the type to `CardanoPolicy`, and re-export the variant's public types and schemas. Widen the law-level aliases (`CardanoLocator`, `CardanoObservation`, `CardanoObservedEvidence`, `cardanoEvidenceSchema`, `cardanoObservationSchema`), then extend `deriveCardanoClaim` and `cardanoPolicyHashOf` to dispatch on `policy.kind`. Both are the output variant's functions today; when the second variant lands, turn each into a `switch`.
-- `src/attestor/law.ts`: extend `createCardanoDefinition`'s `verify` to dispatch on `policy.kind`, and widen the definition's evidence and observation types through the aliases.
-- `src/attestor/index.ts`: the attestor parses the policy, the locator and the proposal, calls `read`, parses the observation, verifies, derives and signs. It reads the law-level aliases, so widening them carries the new variant here; the dispatch stays in the law and in `deriveCardanoClaim`.
-- `src/client/index.ts`: the client parses the policy, the app id and the slot counts at init, then reads, checks, derives and collects. Extend its two read checks beside the law's `verify`.
+- `src/policy.ts`: add any new numeric or byte fact names to `CARDANO_FACTS` and `CARDANO_BYTE_FACTS`.
+- `src/index.ts`: add the schema to `cardanoPolicySchema` and the type to `CardanoPolicy`, and re-export the variant's public types and schemas. Widen the law-level unions (`CardanoLocator`, `CardanoObservation`, `CardanoObservedEvidence`, `cardanoEvidenceSchema`, `cardanoObservationSchema`), then add the variant's case to the `switch (policy.kind)` in `cardanoPolicyHashOf` and `deriveCardanoClaim`.
+- `src/attestor/law.ts`: add the variant's case to `createCardanoDefinition`'s `verify`, rejecting any cross-variant locator or observation mismatch.
+- `src/attestor/index.ts`: add an optional reader method to `CardanoReader` (if the variant introduces a new locator/observation shape) and add its case in `readEventFor` so an unconfigured variant (and a locator outside the policy's pin) fails closed before reading.
+- `src/client/index.ts`: map the variant in `CardanoLocatorFor` and `CardanoObservationFor`, and add its case in `collect` to validate the locator (checking any policy pin the locator carries before reading), validate the observation, and run its two read checks before contacting any attestor.
+- `src/dolos/index.ts`: add a `read<Variant>Observation` reader over the shared `readCardanoTx` and `readBlockContext` helpers and wire it into `createDolosReader`.
 
 An unknown `kind` still fails, and the error names the valid kinds.
 
@@ -138,6 +141,6 @@ The variant's `kind` is part of the hashed bytes, and the policy schema sorts th
 - [ ] The observation schema is strict and pins the encodings every attestor must derive.
 - [ ] The subject, the salt and every claim value come from the read; only `appId`, the holder and the slot counts come from the proposal.
 - [ ] The law's `verify` and the client's two read checks call the variant's checks.
-- [ ] `cardanoPolicySchema`, `CardanoPolicy`, the law-level aliases, `cardanoPolicyHashOf` and `deriveCardanoClaim` dispatch to the variant.
+- [ ] `cardanoPolicySchema`, `CardanoPolicy`, the law-level unions, `cardanoPolicyHashOf`, `deriveCardanoClaim`, `CardanoReader`, and `createDolosReader` dispatch to the variant.
 - [ ] The variant's tests and pins are under `test/<variant>/`.
 - [ ] The existing output pin `43a36f36210e42c8d3357821afb855b739ec22c832ecf7a5df3b79b05221d907` still matches. Changing a shared field, such as `networkMagic`, changes every variant's hash, so update the pins deliberately.
