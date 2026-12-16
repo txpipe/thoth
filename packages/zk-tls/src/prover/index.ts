@@ -60,8 +60,12 @@ const loadCore = (): Promise<AttestorCore> => {
   return corePromise;
 };
 
-/** Reclaim error codes for a witness, proxy, or source the prover could not reach. */
+/**
+ * Reclaim error codes reported as `transport` at any step: a witness, proxy,
+ * or source the prover could not reach, or a witness that rejected the auth request.
+ */
 const TRANSPORT_CODES: ReadonlySet<string> = new Set([
+  'ERROR_AUTHENTICATION_FAILED',
   'ERROR_NETWORK_ERROR',
   'ERROR_TIMEOUT',
   'ERROR_CERTIFICATE_FETCH_FAILED',
@@ -115,12 +119,17 @@ const classifyThrown = (
     // relays the handshake and fetches certificates. Its RPC handler answers a
     // socket error there (connection refused, DNS failure, reset) as
     // `ERROR_INTERNAL`, so that code in this step is taken as the source being
-    // unreachable. The witness also checks the app's auth request in this step,
-    // and a malformed signature there surfaces as `ERROR_INTERNAL` too: that
-    // rare app misconfiguration is reported as `transport`.
+    // unreachable. The witness also checks the app's auth request on
+    // connection: it answers a missing, expired or forged one with
+    // `ERROR_AUTHENTICATION_FAILED`, one it was not configured to expect or an
+    // unsupported client with `ERROR_BAD_REQUEST`, and a malformed signature
+    // with `ERROR_INTERNAL`. Each means the app cannot use this witness as
+    // configured, so it is reported with the unreachable cases as `transport`.
+    // After connecting, `ERROR_BAD_REQUEST` is about the claim and stays unclassified.
     if (
       TRANSPORT_CODES.has(error.code) ||
-      (error.code === 'ERROR_INTERNAL' && step === 'connecting')
+      ((error.code === 'ERROR_INTERNAL' || error.code === 'ERROR_BAD_REQUEST') &&
+        step === 'connecting')
     ) {
       return new ZkFetchProverError('transport', { cause: error });
     }
@@ -165,7 +174,8 @@ export const zkFetchProver = (config: ZkFetchProverConfig): ZkFetchProver => {
      * Fetch `request` through the configured witness.
      *
      * @throws {@link ZkFetchProverError} if the witness or the source cannot be
-     *   reached, or the response fails the request's redactions or `responseMatches`.
+     *   reached, the witness rejects the session or the auth request, or the response
+     *   fails the request's redactions or `responseMatches`.
      * @throws if the native `re2` module does not load, the prover fails otherwise,
      *   the witness refuses the claim, or it returns no signed claim.
      */

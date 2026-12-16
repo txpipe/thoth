@@ -100,7 +100,8 @@ export interface ZkFetchProver {
    * Fetch `request` and return the canonical evidence it attests.
    *
    * @throws {@link ZkFetchProverError} if the witness or the source cannot be
-   *   reached, or the response fails the request's disclosure rules. Only this
+   *   reached, the witness rejects the session or the auth request, or the response
+   *   fails the request's disclosure rules. Only this
    *   error gives `collect` a reason other than `evidence`.
    * @throws if the fetch or the witness fails otherwise.
    */
@@ -238,8 +239,9 @@ export interface ZkFetchClient<V extends number, PK, S> {
    * @throws `SecretHeaderError` if evidence carries a secret header value.
    * @throws `EvidenceTooDeepError` if the secret scan cannot finish because the
    *   evidence's JSON is nested too deeply.
-   * @throws {@link ZkFetchProverError} if a witness or the source cannot be reached, or
-   *   a response fails the policy's disclosure rules.
+   * @throws {@link ZkFetchProverError} if a witness or the source cannot be reached, a
+   *   witness rejects the session or the auth request, or a response fails the policy's
+   *   disclosure rules.
    * @throws `Error` if the request carries disclosure rules other than the policy's or
    *   sets the claim context key, a prover fails or answers for another origin, method,
    *   path or body, evidence fails the policy or does not fit the slot counts, or the
