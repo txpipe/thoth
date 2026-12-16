@@ -122,12 +122,12 @@ describe('the signed request target', () => {
     'https://api.example.com/x?a=é',
     'https://api.example.com/x?a=\x7f',
   ])('refuses a query URL parsing would respell, case %#', async (url) => {
-    await expect(check(url)).rejects.toThrow(/must spell its path and query as URL parsing does/);
+    await expect(check(url)).rejects.toThrow(/must spell its query as URL parsing does/);
   });
 
   it('names the spelling to write', async () => {
     await expect(check("https://api.example.com/x?a=b c'")).rejects.toThrow(
-      /URL parsing does: \/x\?a=b%20c%27$/,
+      /URL parsing does: \?a=b%20c%27$/,
     );
   });
 

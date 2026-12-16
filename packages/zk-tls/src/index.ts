@@ -1239,7 +1239,7 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
 /**
  * Check evidence against the policy: the signed request carries no
  * `{{param}}` template, and its URL no `*`, `#`, second `?` or path brace and
- * spells its path and query as URL parsing does; the attested URL is HTTPS on
+ * spells its query as URL parsing does; the attested URL is HTTPS on
  * an allowed host, the signed request body carries no `*` and satisfies the
  * policy's body mode, the signed disclosure rules equal the policy's canonical
  * form, and every required slot is certifiable.
@@ -1294,18 +1294,17 @@ export const assertEvidenceMatchesPolicy = (
     throw new Error('the signed request url cannot contain *');
   }
   // Reclaim checks the sent request target against the parsed path with `%7B`/`%7D` decoded to
-  // braces, then the raw query text, while the subject hashes the parsed path and query, which
-  // percent-encode and drop control characters. Where the two spell the target differently, the
-  // subject would bind bytes never sent or miss bytes sent, so they must agree byte for byte.
+  // braces, then the raw query text, while the subject hashes the parsed path and query. The
+  // parsed query is percent-encoded and drops control characters, so where it differs from the raw
+  // text, or a brace is decoded, the subject would bind bytes never sent or miss bytes sent.
   if (/%7B|%7D/.test(url.pathname)) {
     throw new Error('the signed request url path cannot contain { or }; write %7b or %7d');
   }
   const rawQuery = parameters.url.includes('?') ? (parameters.url.split('?')[1] ?? '') : '';
-  const witnessTarget = `${url.pathname}${rawQuery === '' ? '' : `?${rawQuery}`}`;
-  const subjectTarget = `${url.pathname}${url.search}`;
-  if (witnessTarget !== subjectTarget) {
+  const witnessQuery = rawQuery === '' ? '' : `?${rawQuery}`;
+  if (witnessQuery !== url.search) {
     throw new Error(
-      `the signed request url must spell its path and query as URL parsing does: ${subjectTarget}`,
+      `the signed request url must spell its query as URL parsing does: ${url.search}`,
     );
   }
   if (url.protocol !== 'https:') {
