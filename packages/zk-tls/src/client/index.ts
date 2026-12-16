@@ -17,7 +17,7 @@ import type {
   ZkFetchResponseMatch,
   ZkFetchResponseRedaction,
 } from '../index.js';
-import { assertPolicySlotsInRange, zkFetchPolicySchema } from '../index.js';
+import { assertPolicySlotsInRange, parseZkFetchPolicy } from '../index.js';
 import { ZkFetchProverError } from '../prover-error.js';
 import type {
   ZkFetchAttestorFailure,
@@ -27,10 +27,10 @@ import type {
 import { collectThreshold, ZkFetchThresholdError } from './collect.js';
 import {
   attestWith,
-  bindRequestToClaimContext,
+  bindRequestToParsedClaimContext,
   bindRequestToPolicy,
-  buildClaimProposal,
   EvidenceTooDeepError,
+  proposeClaim,
   proveOptionsShape,
   proveWith,
   SecretHeaderError,
@@ -301,7 +301,10 @@ export const zkFetchClient = {
   ): ZkFetchClient<V, PK, S> => {
     const { trusted, transport, verifier, policy, appId, valueSlots, provers } = config;
     const byteSlots = config.byteSlots ?? 0;
-    const checkedPolicy = zkFetchPolicySchema.parse(policy);
+    // The only parse of the policy: each parse compiles every policy regex
+    // with RE2, so `proveReq` and `collect` read this one instead.
+    const parsed = parseZkFetchPolicy(policy);
+    const checkedPolicy = parsed.policy;
     if (appId.length !== APP_ID_BYTES) {
       throw new Error(`appId must be ${APP_ID_BYTES} bytes, got ${appId.length}`);
     }
@@ -319,14 +322,25 @@ export const zkFetchClient = {
     // Same guard `deriveClaimFromEvidence` enforces later; fail at init
     // instead of on the first `attest()`.
     assertPolicySlotsInRange(checkedPolicy, valueSlots, byteSlots);
+    // The fields init checked, read once: a caller that changes `config` later
+    // changes neither `collect` nor `proveReq`.
+    const checkedConfig: ZkFetchClientConfig<V, PK, S> = Object.freeze({
+      trusted,
+      transport,
+      verifier,
+      policy: checkedPolicy,
+      appId,
+      valueSlots,
+      byteSlots,
+      provers,
+    });
     return {
-      collect: (request, options) =>
-        collectThreshold({ ...config, policy: checkedPolicy }, request, options),
+      collect: (request, options) => collectThreshold(checkedConfig, parsed, request, options),
       proveReq: async (request, options): Promise<ZkFetchClientProof<V, PK, S>> => {
         const binding = proveOptionsSchema.parse(options);
-        const signedRequest = bindRequestToClaimContext(
+        const signedRequest = bindRequestToParsedClaimContext(
           bindRequestToPolicy(request, checkedPolicy),
-          checkedPolicy,
+          parsed,
           binding,
         );
         const entries = await Promise.all(
@@ -341,14 +355,10 @@ export const zkFetchClient = {
         }
         const proposals = await Promise.all(
           entries.map(async ([id, evidence]) => {
-            const claim = await buildClaimProposal({
-              evidence,
-              policy: checkedPolicy,
-              appId,
-              valueSlots,
-              byteSlots,
-              ...binding,
-            });
+            const claim = await proposeClaim(
+              { evidence, appId, valueSlots, byteSlots, ...binding },
+              parsed,
+            );
             return { id, claim, message: claimToMessage(claim) };
           }),
         );

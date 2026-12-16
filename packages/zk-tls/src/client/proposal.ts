@@ -8,21 +8,20 @@ import type { Claim } from '@txpipe/thoth-core/claim';
 import { bytes32Schema, claimSchema } from '@txpipe/thoth-core/claim';
 import { z } from 'zod';
 import type {
+  ParsedZkFetchPolicy,
   ZkFetchDefinition,
   ZkFetchEvidence,
   ZkFetchPolicy,
   ZkFetchSubjectRequest,
 } from '../index.js';
 import {
-  assertEvidenceMatchesPolicy,
   assertObservationInWindow,
   claimRequestOf,
   claimUrl,
-  deriveClaimFromEvidence,
   parsedEvidenceView,
+  parseZkFetchPolicy,
   signedClaimContextDigestOf,
   ZK_FETCH_CLAIM_CONTEXT_KEY,
-  zkFetchClaimContextDigestOf,
   zkFetchEvidenceSchema,
   zkFetchSubjectHashOf,
 } from '../index.js';
@@ -112,19 +111,9 @@ const assertEvidenceMatchesClaimContext = (
   }
 };
 
-/**
- * Build the claim proposal the client sends to every attestor.
- *
- * The claim is deterministic in the evidence, so the proposal is what each
- * attestor signs and `resolveAttestation` can check each answer against it.
- * The client does not re-verify the witness signature; each attestor does.
- *
- * @throws if the evidence is invalid, fails the policy, was observed outside
- *   the window, or does not fit the requested slot counts.
- */
-export const buildClaimProposal = async <V extends number>(options: {
+/** What {@link buildClaimProposal} reads besides the policy. */
+export interface ZkFetchProposalInput<V extends number> {
   evidence: ZkFetchEvidence;
-  policy: ZkFetchPolicy;
   /** 32 bytes. */
   appId: Uint8Array;
   /** Per-claim holder commitment, 32 bytes. */
@@ -137,22 +126,39 @@ export const buildClaimProposal = async <V extends number>(options: {
   windowStart: bigint;
   /** Unix seconds. */
   windowEnd: bigint;
-}): Promise<Claim<V, number>> => {
-  const {
-    evidence,
-    policy,
-    appId,
-    holder,
-    valueSlots,
-    byteSlots = 0,
-    windowStart,
-    windowEnd,
-  } = options;
+}
+
+/**
+ * Build the claim proposal the client sends to every attestor.
+ *
+ * The claim is deterministic in the evidence, so the proposal is what each
+ * attestor signs and `resolveAttestation` can check each answer against it.
+ * The client does not re-verify the witness signature; each attestor does.
+ *
+ * @throws `ZodError` if the policy fails `zkFetchPolicySchema`.
+ * @throws if the evidence is invalid, fails the policy, was observed outside
+ *   the window, or does not fit the requested slot counts.
+ */
+export const buildClaimProposal = async <V extends number>(
+  options: ZkFetchProposalInput<V> & { policy: ZkFetchPolicy },
+): Promise<Claim<V, number>> => proposeClaim(options, parseZkFetchPolicy(options.policy));
+
+/**
+ * {@link buildClaimProposal} under a policy already parsed, so a client that
+ * parsed its policy once does not compile its regexes again per attestor.
+ *
+ * @throws if the evidence is invalid, fails the policy, was observed outside
+ *   the window, or does not fit the requested slot counts.
+ */
+export const proposeClaim = async <V extends number>(
+  options: ZkFetchProposalInput<V>,
+  parsed: ParsedZkFetchPolicy,
+): Promise<Claim<V, number>> => {
+  const { evidence, appId, holder, valueSlots, byteSlots = 0, windowStart, windowEnd } = options;
   const verified = parsedEvidenceView(evidence);
-  assertEvidenceMatchesPolicy(verified, policy);
-  const derived = deriveClaimFromEvidence({
+  parsed.assertEvidenceMatches(verified);
+  const derived = parsed.deriveClaim({
     verified,
-    policy,
     appId,
     holder,
     valueSlots,
@@ -212,21 +218,45 @@ export const bindRequestToPolicy = (
  * Return the request with the claim context digest in its context, so every
  * witness signs the holder and window its evidence is for.
  *
+ * @throws `ZodError` if the policy fails `zkFetchPolicySchema`.
  * @throws if the request's context already sets {@link ZK_FETCH_CLAIM_CONTEXT_KEY}, its URL
- *   does not parse, the policy fails `zkFetchPolicySchema`, the holder is not 32
- *   bytes, or a window bound is negative.
+ *   does not parse, the holder is not 32 bytes, or a window bound is negative.
  */
 export const bindRequestToClaimContext = (
   request: ZkFetchRequest,
   policy: ZkFetchPolicy,
   binding: ZkFetchProveOptions,
 ): ZkFetchRequest => {
+  // Checked before the parse too, so a refused request compiles no policy regex.
+  assertNoClaimContextKey(request);
+  return bindRequestToParsedClaimContext(request, parseZkFetchPolicy(policy), binding);
+};
+
+/**
+ * Refuse a request whose context already sets {@link ZK_FETCH_CLAIM_CONTEXT_KEY}.
+ *
+ * @throws if the request's context sets the key.
+ */
+const assertNoClaimContextKey = (request: ZkFetchRequest): void => {
   if (request.context != null && Object.hasOwn(request.context, ZK_FETCH_CLAIM_CONTEXT_KEY)) {
     throw new Error(`request context cannot set ${ZK_FETCH_CLAIM_CONTEXT_KEY}`);
   }
+};
+
+/**
+ * {@link bindRequestToClaimContext} under a policy already parsed.
+ *
+ * @throws if the request's context already sets {@link ZK_FETCH_CLAIM_CONTEXT_KEY}, its URL
+ *   does not parse, the holder is not 32 bytes, or a window bound is negative.
+ */
+export const bindRequestToParsedClaimContext = (
+  request: ZkFetchRequest,
+  parsed: ParsedZkFetchPolicy,
+  binding: ZkFetchProveOptions,
+): ZkFetchRequest => {
+  assertNoClaimContextKey(request);
   const { holder, windowStart, windowEnd } = binding;
-  const digest = zkFetchClaimContextDigestOf({
-    policy,
+  const digest = parsed.claimContextDigestOf({
     request: signedSubjectOf(request),
     holder,
     windowStart,
@@ -293,8 +323,15 @@ export const attestWith = async <V extends number, PK, S>(
 ): Promise<ZkFetchCollectedAttestation<V, PK, S>> => {
   const { trusted, transport, verifier, policy } = config;
   // The attestor re-parses these with its own schemas, which accept the
-  // already-parsed shapes; only the schemas' input types are looser.
-  const input = { policy, evidence, claim } as unknown as ZkFetchAttestationInput;
+  // already-parsed shapes; only the schemas' input types are looser. The
+  // transport gets its own copy of the policy: the client's checks read one
+  // parse, so a transport that changed the shared policy would send later
+  // witnesses and attestors rules those checks do not enforce.
+  const input = {
+    policy: structuredClone(policy),
+    evidence,
+    claim,
+  } as unknown as ZkFetchAttestationInput;
   const attestation = await transport.request(member.attestor, input);
   return resolveAttestation({ trusted, member, attestation, verifier, expectedClaim: claim });
 };

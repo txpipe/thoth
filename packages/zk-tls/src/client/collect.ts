@@ -5,7 +5,7 @@ import type { TrustedAttestor, TrustedSet } from '@txpipe/thoth-client';
 import { attestorIdsOf, memberOf } from '@txpipe/thoth-client';
 import type { Claim, FlatMessage } from '@txpipe/thoth-core/claim';
 import { z } from 'zod';
-import type { ZkFetchDefinition } from '../index.js';
+import type { ParsedZkFetchPolicy, ZkFetchDefinition } from '../index.js';
 import { ZkFetchProverError } from '../prover-error.js';
 import type {
   Attestment,
@@ -16,9 +16,9 @@ import type {
 } from './index.js';
 import {
   attestWith,
-  bindRequestToClaimContext,
+  bindRequestToParsedClaimContext,
   bindRequestToPolicy,
-  buildClaimProposal,
+  proposeClaim,
   proveOptionsShape,
   proveWith,
   SecretHeaderError,
@@ -159,6 +159,7 @@ const parseOptions = <PK>(
  */
 const runAttempt = async <V extends number, PK, S>(
   config: ZkFetchClientConfig<V, PK, S>,
+  parsed: ParsedZkFetchPolicy,
   request: ZkFetchRequest,
   options: Options,
   member: TrustedAttestor<ZkFetchDefinition, PK>,
@@ -200,19 +201,13 @@ const runAttempt = async <V extends number, PK, S>(
       () => proveWith(config.provers, attestor, request),
       true,
     );
-    const { policy, appId, valueSlots, byteSlots } = config;
+    const { appId, valueSlots, byteSlots } = config;
     const { holder, windowStart, windowEnd } = options;
     const claim = await step('evidence', () =>
-      buildClaimProposal({
-        evidence,
-        policy,
-        appId,
-        holder,
-        valueSlots,
-        byteSlots,
-        windowStart,
-        windowEnd,
-      }),
+      proposeClaim(
+        { evidence, appId, holder, valueSlots, byteSlots, windowStart, windowEnd },
+        parsed,
+      ),
     );
     const collected = await step('attestation', () => attestWith(config, member, evidence, claim));
     return { collected, claim, message: collected.attestation.message };
@@ -232,7 +227,9 @@ const runAttempt = async <V extends number, PK, S>(
  * Collect a threshold of attestations over one exact message.
  *
  * Starts `threshold` attempts at once, and a spare only when the attempts in
- * flight cannot bring any message to the threshold any more.
+ * flight cannot bring any message to the threshold any more. Every step reads
+ * `parsed`, so no attempt parses the policy again; `config.policy` must be
+ * `parsed.policy`.
  *
  * @returns the first message to reach the threshold, attestations sorted by registry slot.
  * @throws {@link ZkFetchThresholdError} if the options are invalid, the request
@@ -241,6 +238,7 @@ const runAttempt = async <V extends number, PK, S>(
  */
 export const collectThreshold = async <V extends number, PK, S>(
   config: ZkFetchClientConfig<V, PK, S>,
+  parsed: ParsedZkFetchPolicy,
   request: ZkFetchRequest,
   supplied: ZkFetchThresholdOptions,
 ): Promise<ZkFetchThresholdAttestment<V, PK, S>> => {
@@ -250,9 +248,9 @@ export const collectThreshold = async <V extends number, PK, S>(
   // with other rules. An unbound request is invalid input, like invalid options.
   let snapshot: ZkFetchRequest;
   try {
-    snapshot = bindRequestToClaimContext(
-      bindRequestToPolicy(request, config.policy),
-      config.policy,
+    snapshot = bindRequestToParsedClaimContext(
+      bindRequestToPolicy(request, parsed.policy),
+      parsed,
       options,
     );
   } catch (error) {
@@ -276,7 +274,7 @@ export const collectThreshold = async <V extends number, PK, S>(
       if (member === undefined) {
         return;
       }
-      pending.set(member.registryIndex, runAttempt(config, snapshot, options, member));
+      pending.set(member.registryIndex, runAttempt(config, parsed, snapshot, options, member));
     }
   };
 
