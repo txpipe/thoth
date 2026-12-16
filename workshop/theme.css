@@ -60,19 +60,17 @@ section {
   color: var(--bg);
 }
 
-/* Page furniture: observatory mark bottom-left, coordinate folio bottom-right */
+/* Page furniture: TxPipe mark bottom-left, coordinate folio bottom-right */
 section::before {
-  content: 'THOTH';
+  content: '';
   position: absolute;
   left: 96px;
-  bottom: 34px;
-  font-family: var(--sans);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.28em;
-  color: var(--muted);
+  bottom: 31px;
+  width: 46px;
+  height: 31px;
+  background: url('./assets/txpipe.svg') no-repeat left center / contain;
 }
-section.cover::before { content: none; }
+section.first::before { content: none; }
 
 section::after {
   content: attr(data-pagination);
@@ -84,6 +82,21 @@ section::after {
   font-size: 17px;
   color: var(--muted);
 }
+
+/* Cover attribution: "Built by TxPipe" label and a mark larger than the footer */
+.built-by {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.built-by span {
+  font-family: var(--mono);
+  font-size: 14px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.built-by img { height: 88px; width: auto; }
 
 /* Coordinate slug above the title */
 .kicker {
@@ -221,8 +234,7 @@ section.cover {
     radial-gradient(900px 640px at 88% -12%, rgba(46, 70, 140, 0.28), transparent 65%),
     var(--bg);
 }
-section.cover img,
-section.cover img.logo { height: 76px; width: auto; margin-bottom: 52px; }
+section.cover img.logo { height: 96px; width: auto; margin-bottom: 52px; }
 
 .sub {
   font-family: var(--display);
@@ -231,7 +243,7 @@ section.cover img.logo { height: 76px; width: auto; margin-bottom: 52px; }
   color: var(--ink-2);
   margin: 0 0 20px;
 }
-section.cover .sub { font-size: 40px; margin: 0 0 48px; }
+section.cover .sub { font-size: 48px; margin: 0 0 28px; }
 
 .status {
   display: inline-block;

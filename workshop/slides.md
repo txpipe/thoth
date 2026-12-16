@@ -5,16 +5,19 @@ size: 16:9
 paginate: true
 ---
 
-<!-- _class: cover -->
+<!-- _class: cover first -->
 
 <img src="./assets/thoth-logo-white.svg" class="logo" width="260" alt="Thoth logo" />
 
 <p class="sub">An attestation layer for <span class="accent-c">Midnight</span></p>
 
-<span class="status">In development - unaudited</span>
+<div class="built-by">
+  <span>Built by TxPipe</span>
+  <img src="./assets/txpipe.svg" alt="TxPipe logo" />
+</div>
 
 <!--
-Hey everyone. Thanks for coming. I'm [name], and today I want to talk about Thoth, an attestation layer for Midnight.
+Hey everyone. Thanks for coming. I'm Lola, and with Nico here today we want to talk to you about Thoth, an attestation layer for Midnight.
 
 In this presentation I'll explain the problem from which Thoth was born, the design, and how to use it. At the end we'll show a demo that uses Thoth to implement a voting dApp based on GitHub organization membership.
 -->
@@ -25,10 +28,10 @@ In this presentation I'll explain the problem from which Thoth was born, the des
 
 ## TxPipe
 
-<p class="bigline">Open-source infrastructure for <span class="accent-c">Cardano</span> and <span class="accent-c">Midnight</span>.</p>
+<p class="bigline">Open-source <span class="accent-c">blockchain</span> infrastructure.</p>
 
 <!--
-TxPipe builds open-source infrastructure for Cardano and Midnight, and Thoth is part of that work.
+We're from TxPipe, we build open-source infrastructure for blockchains, and Thoth is part of that work.
 -->
 
 ---
@@ -574,8 +577,6 @@ The policy pins the network, the confirmation depth and the address. Confirmatio
     <p class="small mono">Compact <span class="accent-c">0.36.1</span> · runtime <span class="accent-c">0.21.0</span></p>
   </div>
 </div>
-
-<span class="status">In development - unaudited - don't use it to protect real value</span>
 
 <!--
 To run this today: install the package, pin Compact 0.36.1 and compact-runtime 0.21.0. The quickstart is the acceptance test: two zkFetch witnesses, two attestors, a 2-of-3 claim, and the contract simulator.
