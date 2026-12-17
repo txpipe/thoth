@@ -26,7 +26,7 @@ use futures::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Request, body::Bytes};
 use hyper_util::rt::TokioIo;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tlsn::{
     Session,
     attestation::{
@@ -39,15 +39,25 @@ use tlsn::{
         tls_commit::mpc::MpcTlsConfig,
     },
     connection::{HandshakeData, ServerName},
+    hash::HashAlgId,
     prover::ProverOutput,
-    rangeset::set::RangeSet,
-    transcript::TranscriptCommitConfig,
+    rangeset::{ops::Set as _, set::RangeSet},
+    transcript::{
+        Direction, TranscriptCommitConfig, TranscriptCommitment, TranscriptCommitmentKind,
+        TranscriptSecret,
+    },
 };
 use tokio::net::TcpStream;
 use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 use url::Url;
 
-use crate::common::{CLAIM_CONTEXT_BYTES, CLAIM_CONTEXT_EXTENSION_ID, crypto_provider, root_store};
+use crate::{
+    common::{CLAIM_CONTEXT_BYTES, CLAIM_CONTEXT_EXTENSION_ID, crypto_provider, root_store},
+    param_proof::{
+        BLINDER_LEN, Charset, ID_SALT_LEN, MAX_PARAM_LEN, ParamWitness, compute_tlsn_commitment,
+        prove_param,
+    },
+};
 
 /// The largest attestation the prover reads back from a notary.
 const MAX_ATTESTATION_BYTES: u64 = 1 << 20;
@@ -95,8 +105,89 @@ struct Setup {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Reveal {
     reveal: RevealRanges,
+    /// Optional unrevealed sent ranges to hash-commit (SHA-256) and prove in ZK.
+    #[serde(default)]
+    commit_params: Vec<CommitParam>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommitParam {
+    name: String,
+    range: [usize; 2],
+    charset: String,
+    /// Client-only 32-byte random salt, as hex, used to derive `idCommit`.
+    id_salt: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ParamProofJson {
+    name: String,
+    id_commit: String,
+    proof: String,
+}
+
+struct ParsedCommitParam {
+    name: String,
+    range: Range<usize>,
+    charset: Charset,
+    id_salt: [u8; ID_SALT_LEN],
+}
+
+fn parse_commit_params(
+    params: &[CommitParam],
+    sent: &[u8],
+    reveal_sent: &RangeSet<usize>,
+) -> Result<Vec<ParsedCommitParam>> {
+    let mut occupied = reveal_sent.clone();
+    let mut parsed = Vec::with_capacity(params.len());
+    for p in params {
+        let [start, end] = p.range;
+        if end <= start || end > sent.len() {
+            bail!("commitParam {:?} range is out of bounds", p.name);
+        }
+        let len = end - start;
+        if len > MAX_PARAM_LEN {
+            bail!(
+                "commitParam {:?} length {len} exceeds maximum {MAX_PARAM_LEN}",
+                p.name
+            );
+        }
+        let set = RangeSet::from(start..end);
+        if !occupied.is_disjoint(&set) {
+            bail!(
+                "commitParam {:?} overlaps revealed bytes or another committed param",
+                p.name
+            );
+        }
+        occupied.union_mut(&set);
+        let charset = Charset::parse(&p.charset)?;
+        for &byte in &sent[start..end] {
+            if !charset.allows_byte(byte) {
+                bail!(
+                    "commitParam {:?} contains a byte forbidden by charset {}",
+                    p.name,
+                    p.charset
+                );
+            }
+        }
+        let salt_bytes = hex::decode(&p.id_salt)
+            .with_context(|| format!("commitParam {:?} idSalt is not hex", p.name))?;
+        let id_salt: [u8; ID_SALT_LEN] = salt_bytes
+            .try_into()
+            .map_err(|_| anyhow!("commitParam {:?} idSalt must be 32 bytes", p.name))?;
+        parsed.push(ParsedCommitParam {
+            name: p.name.clone(),
+            range: start..end,
+            charset,
+            id_salt,
+        });
+    }
+    Ok(parsed)
 }
 
 #[derive(Deserialize)]
@@ -251,17 +342,20 @@ pub async fn run(args: ProveArgs) -> Result<()> {
         stdout.write_all(b"\n")?;
         stdout.flush()?;
     }
-    let Some(Reveal { reveal }) = read_line::<Reveal>(&mut stdin)? else {
+    let Some(Reveal {
+        reveal,
+        commit_params,
+    }) = read_line::<Reveal>(&mut stdin)?
+    else {
         bail!("the caller aborted before choosing what to reveal");
     };
-    let reveal_sent = RangeSet::from(ranges_within(
-        &reveal.sent,
-        prover.transcript().sent().len(),
-    )?);
+    let sent_snapshot = prover.transcript().sent().to_vec();
+    let reveal_sent = RangeSet::from(ranges_within(&reveal.sent, sent_snapshot.len())?);
     let reveal_received = RangeSet::from(ranges_within(
         &reveal.received,
         prover.transcript().received().len(),
     )?);
+    let parsed_params = parse_commit_params(&commit_params, &sent_snapshot, &reveal_sent)?;
 
     let mut commit = TranscriptCommitConfig::builder(prover.transcript());
     if !reveal_sent.is_empty() {
@@ -269,6 +363,15 @@ pub async fn run(args: ProveArgs) -> Result<()> {
     }
     if !reveal_received.is_empty() {
         commit.commit_recv(&reveal_received)?;
+    }
+    for param in &parsed_params {
+        commit.commit_with_kind(
+            &param.range,
+            Direction::Sent,
+            TranscriptCommitmentKind::Hash {
+                alg: HashAlgId::SHA256,
+            },
+        )?;
     }
     let mut request_config = RequestConfig::builder();
     request_config.transcript_commit(commit.build()?);
@@ -287,6 +390,69 @@ pub async fn run(args: ProveArgs) -> Result<()> {
         transcript_secrets,
         ..
     } = prover.prove(&prove_config.build()?).await?;
+
+    // Prove each committed unrevealed path parameter in ZK using the exact blinder from
+    // TLSNotary's SHA-256 transcript commitment.
+    let mut param_proofs = Vec::with_capacity(parsed_params.len());
+    for param in &parsed_params {
+        let target_idx = RangeSet::from(param.range.clone());
+        let secret = transcript_secrets
+            .iter()
+            .find_map(|s| match s {
+                TranscriptSecret::Hash(h)
+                    if h.direction == Direction::Sent
+                        && h.idx == target_idx
+                        && h.alg == HashAlgId::SHA256 =>
+                {
+                    Some(h)
+                }
+                _ => None,
+            })
+            .ok_or_else(|| anyhow!("missing SHA-256 transcript secret for param {:?}", param.name))?;
+        let commitment = transcript_commitments
+            .iter()
+            .find_map(|c| match c {
+                TranscriptCommitment::Hash(h)
+                    if h.direction == Direction::Sent
+                        && h.idx == target_idx
+                        && h.hash.alg == HashAlgId::SHA256 =>
+                {
+                    Some(h)
+                }
+                _ => None,
+            })
+            .ok_or_else(|| {
+                anyhow!(
+                    "missing SHA-256 transcript commitment for param {:?}",
+                    param.name
+                )
+            })?;
+        let blinder: [u8; BLINDER_LEN] = secret
+            .blinder
+            .as_bytes()
+            .try_into()
+            .map_err(|_| anyhow!("unexpected TLSNotary blinder length"))?;
+        let param_bytes = sent_snapshot[param.range.clone()].to_vec();
+        let expected_commit = compute_tlsn_commitment(&param_bytes, &blinder)?;
+        if commitment.hash.value.as_bytes() != expected_commit.as_slice() {
+            bail!(
+                "TLSNotary SHA-256 commitment mismatch for param {:?}",
+                param.name
+            );
+        }
+        let witness = ParamWitness {
+            param: param_bytes,
+            blinder,
+            id_salt: param.id_salt,
+            charset: param.charset,
+        };
+        let (statement, proof_bytes) = prove_param(&witness)?;
+        param_proofs.push(ParamProofJson {
+            name: param.name.clone(),
+            id_commit: hex::encode(statement.id_commit),
+            proof: hex::encode(proof_bytes),
+        });
+    }
 
     let prover_transcript = prover.transcript().clone();
     let tls_transcript = prover.tls_transcript().clone();
@@ -340,9 +506,20 @@ pub async fn run(args: ProveArgs) -> Result<()> {
         .transcript_proof(proof.build()?);
     let presentation: Presentation = presentation.build()?;
 
-    println!(
-        "{}",
-        serde_json::json!({ "presentation": hex::encode(bincode::serialize(&presentation)?) })
-    );
+    let presentation_hex = hex::encode(bincode::serialize(&presentation)?);
+    if param_proofs.is_empty() {
+        println!(
+            "{}",
+            serde_json::json!({ "presentation": presentation_hex })
+        );
+    } else {
+        println!(
+            "{}",
+            serde_json::json!({
+                "presentation": presentation_hex,
+                "paramProofs": param_proofs,
+            })
+        );
+    }
     Ok(())
 }

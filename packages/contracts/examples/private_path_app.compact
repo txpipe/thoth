@@ -1,0 +1,166 @@
+// Example top-level contract using tlsn-private@1: verifies 2-of-3 claims over
+// `GET https://<host>/path/{id}/baba` (V=1 balance, W=1 tier) while keeping `{id}`
+// hidden from notaries, attestors, and the Midnight ledger, and lets predicates
+// bind the source template or open `idCommit` privately in-circuit.
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+//           V=1 value   W=1 byte slot  N=2 threshold  M=3 registry slots
+import "../attestation"<1, 1, 2, 3> prefix A_;
+
+import "../attestor_registry"<3> prefix R_;
+
+export { A_Claim, A_ClaimEntry };
+
+export { A_appId,
+         A_freshnessWindow,
+         A_maxWindow,
+         A_policyHashes,
+         A_claimsVault,
+         pinnedMethod,
+         pinnedHost,
+         pinnedPathTemplate,
+         pinnedBody,
+         redeemedNullifiers,
+         qualifiedCount, };
+
+// Mirrors `tlsnPrivateSubjectHashOf`: `[method, host, pathTemplate, body, idCommit]`.
+export struct PrivatePathSubject {
+  method: Bytes<32>;
+  host: Bytes<32>;
+  pathTemplate: Bytes<32>;
+  body: Bytes<32>;
+  idCommit: Bytes<32>;
+}
+
+// Mirrors `computePathParamIdCommit` and `thoth-tlsn`'s Spartan2 circuit:
+// SHA256("thoth:tlsn-param:v1\0" || idPadded[64] || idLen[1] || idSalt[32]).
+struct ParamCommitPreimage {
+  tag: Bytes<20>;
+  idPadded: Bytes<64>;
+  idLen: Bytes<1>;
+  idSalt: Bytes<32>;
+}
+
+// Sealed source bindings: the contract accepts claims only from this method,
+// host, path template, and body, while `{id}` stays private inside `idCommit`.
+export sealed ledger pinnedMethod: Bytes<32>;
+
+export sealed ledger pinnedHost: Bytes<32>;
+
+export sealed ledger pinnedPathTemplate: Bytes<32>;
+
+export sealed ledger pinnedBody: Bytes<32>;
+
+// Tracks claims already redeemed by `redeemQualification`, preventing double use.
+export ledger redeemedNullifiers: Set<Bytes<32>>;
+
+// Public count of qualified redemptions; reveals neither `{id}` nor the attested values.
+export ledger qualifiedCount: Counter;
+
+export circuit verifyAttestation(): [] {
+  A_verifyAttestation();
+}
+
+export pure circuit message(a: A_Claim): Vector<7, Field> {
+  return A_buildMessage(a);
+}
+
+export pure circuit nullifierOf(a: A_Claim): Bytes<32> {
+  return A_nullifierOf(a);
+}
+
+export pure circuit holderCommitment(secret: Bytes<32>): Bytes<32> {
+  return A_holderCommitment(secret);
+}
+
+export pure circuit subjectHash(s: PrivatePathSubject): Bytes<32> {
+  return persistentHash<PrivatePathSubject>(s);
+}
+
+export pure circuit paramCommit(idPadded: Bytes<64>, idLen: Bytes<1>, idSalt: Bytes<32>): Bytes<32> {
+  return persistentHash<ParamCommitPreimage>(
+           ParamCommitPreimage { tag: pad(20, "thoth:tlsn-param:v1"),
+                                 idPadded: idPadded,
+                                 idLen: idLen,
+                                 idSalt: idSalt }
+           );
+}
+
+// App predicate: open a vaulted claim, bind it to the sealed host and path
+// template using the private `idCommit`, and check `balance >= minBalance`
+// and `tier == expectedTier`. Neither `{id}` nor the metric values are disclosed.
+export circuit redeemQualification(
+                 nullifier: Bytes<32>,
+                 idCommit: Bytes<32>,
+                 minBalance: Uint<64>,
+                 expectedTier: Bytes<32>
+                 ): [] {
+  const c = A_openClaim(nullifier);
+  const subject = PrivatePathSubject { method: pinnedMethod,
+                                       host: pinnedHost,
+                                       pathTemplate: pinnedPathTemplate,
+                                       body: pinnedBody,
+                                       idCommit: idCommit };
+  assert(persistentHash<PrivatePathSubject>(subject) == c.subjectHash, "Subject mismatch");
+  assert(c.present[0], "balance not present");
+  assert(c.values[0] >= minBalance, "balance below threshold");
+  assert(c.bytePresent[0], "tier not present");
+  assert(c.byteValues[0] == expectedTier, "tier mismatch");
+  const key = disclose(nullifier);
+  assert(!redeemedNullifiers.member(key), "Claim already redeemed");
+  redeemedNullifiers.insert(key);
+  qualifiedCount.increment(1);
+}
+
+// App predicate demonstrating optional in-circuit opening of `idCommit`:
+// proves the claim's hidden `{id}` equals a privately supplied `expectedIdPadded`
+// without disclosing `{id}` or `idSalt` on-chain.
+export circuit assertHiddenParam(
+                 nullifier: Bytes<32>,
+                 idPadded: Bytes<64>,
+                 idLen: Bytes<1>,
+                 idSalt: Bytes<32>,
+                 expectedIdPadded: Bytes<64>
+                 ): [] {
+  const c = A_openClaim(nullifier);
+  const commit = paramCommit(idPadded, idLen, idSalt);
+  const subject = PrivatePathSubject { method: pinnedMethod,
+                                       host: pinnedHost,
+                                       pathTemplate: pinnedPathTemplate,
+                                       body: pinnedBody,
+                                       idCommit: commit };
+  assert(persistentHash<PrivatePathSubject>(subject) == c.subjectHash, "Subject mismatch");
+  assert(idPadded == expectedIdPadded, "Hidden parameter mismatch");
+}
+
+witness seedAppId(): Bytes<32>;
+
+witness freshWindow(): Uint<64>;
+
+witness maxWin(): Uint<64>;
+
+witness seedPolicies(): Vector<1, Bytes<32>>;
+
+witness seedMethod(): Bytes<32>;
+
+witness seedHost(): Bytes<32>;
+
+witness seedPathTemplate(): Bytes<32>;
+
+witness seedBody(): Bytes<32>;
+
+constructor() {
+  A_appId = disclose(seedAppId());
+  A_freshnessWindow = disclose(freshWindow());
+  A_maxWindow = disclose(maxWin());
+  for (const h of seedPolicies()) {
+    A_policyHashes.insert(disclose(h));
+  }
+  pinnedMethod = disclose(seedMethod());
+  pinnedHost = disclose(seedHost());
+  pinnedPathTemplate = disclose(seedPathTemplate());
+  pinnedBody = disclose(seedBody());
+  R_initRegistry();
+}

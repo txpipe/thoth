@@ -3,6 +3,7 @@
 
 mod common;
 mod notary;
+mod param_proof;
 mod prove;
 mod verify;
 
@@ -38,6 +39,8 @@ enum Command {
         #[arg(long)]
         root_cert: Option<PathBuf>,
     },
+    /// Verify one or more path-parameter ZK proofs read from stdin as JSON.
+    VerifyParams,
 }
 
 #[tokio::main]
@@ -56,5 +59,6 @@ async fn main() -> Result<()> {
         }
         Command::Prove(args) => prove::run(args).await,
         Command::Verify { root_cert } => verify::run(root_cert).await,
+        Command::VerifyParams => verify::run_verify_params().await,
     }
 }

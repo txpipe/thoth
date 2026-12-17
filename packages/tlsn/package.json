@@ -63,6 +63,31 @@
       "types": "./dist/verifier/index.d.ts",
       "import": "./dist/verifier/index.js",
       "default": "./dist/verifier/index.js"
+    },
+    "./private-path": {
+      "types": "./dist/private-path/index.d.ts",
+      "import": "./dist/private-path/index.js",
+      "default": "./dist/private-path/index.js"
+    },
+    "./private-path/attestor": {
+      "types": "./dist/private-path/attestor.d.ts",
+      "import": "./dist/private-path/attestor.js",
+      "default": "./dist/private-path/attestor.js"
+    },
+    "./private-path/client": {
+      "types": "./dist/private-path/client.d.ts",
+      "import": "./dist/private-path/client.js",
+      "default": "./dist/private-path/client.js"
+    },
+    "./private-path/prover": {
+      "types": "./dist/private-path/prover.d.ts",
+      "import": "./dist/private-path/prover.js",
+      "default": "./dist/private-path/prover.js"
+    },
+    "./private-path/verifier": {
+      "types": "./dist/private-path/verifier.d.ts",
+      "import": "./dist/private-path/verifier.js",
+      "default": "./dist/private-path/verifier.js"
     }
   },
   "scripts": {
