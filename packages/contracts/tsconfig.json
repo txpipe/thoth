@@ -11,6 +11,7 @@
     { "path": "../attestor" },
     { "path": "../client" },
     { "path": "../cardano" },
+    { "path": "../tlsn" },
     { "path": "../zk-tls" }
   ],
   "include": ["test/**/*.ts", "bench/**/*.ts", "vitest.config.ts"]

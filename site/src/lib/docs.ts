@@ -19,6 +19,7 @@ export const DOC_FILES = [
   'packages/client/README.md',
   'packages/contracts/README.md',
   'packages/core/README.md',
+  'packages/tlsn/README.md',
   'packages/zk-tls/README.md',
   'packages/zk-tls/docs/attestor-guide.md',
   'packages/zk-tls/docs/dapp-integration.md',

@@ -1,0 +1,152 @@
+// Example contract for tlsn@1 with one hidden param (`/path/{}/baba`): pins method,
+// host, path template and body, binds `subjectHash`, and opens the commitment in-circuit.
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+//           V=1 value   W=1 byte slot  N=2 threshold  M=3 registry slots
+import "../attestation"<1, 1, 2, 3> prefix A_;
+
+import "../attestor_registry"<3> prefix R_;
+
+export { A_Claim, A_ClaimEntry };
+
+export { A_appId,
+         A_freshnessWindow,
+         A_maxWindow,
+         A_policyHashes,
+         A_claimsVault,
+         pinnedMethod,
+         pinnedHost,
+         pinnedPath,
+         pinnedBody,
+         redeemedNullifiers,
+         qualifiedCount, };
+
+// Mirrors `tlsnSubjectHashOf` with one hidden param: `[method, host, path, body, hiddenCommit]`.
+export struct HiddenParamSubject {
+  method: Bytes<32>;
+  host: Bytes<32>;
+  path: Bytes<32>;
+  body: Bytes<32>;
+  hiddenCommit: Bytes<32>;
+}
+
+// Mirrors `hiddenParamCommitOf` and the native proof circuit:
+// SHA256("thoth:hidden-param:v1" || value zero-padded to 64 || salt[32]).
+struct HiddenParam {
+  tag: Bytes<21>;
+  value: Bytes<64>;
+  salt: Bytes<32>;
+}
+
+// Sealed source bindings: the contract accepts claims only from this method,
+// host, path template (`/path/{}/baba`) and body, while the hidden param stays
+// private inside `hiddenCommit`.
+export sealed ledger pinnedMethod: Bytes<32>;
+
+export sealed ledger pinnedHost: Bytes<32>;
+
+export sealed ledger pinnedPath: Bytes<32>;
+
+export sealed ledger pinnedBody: Bytes<32>;
+
+// Tracks claims already redeemed by `redeemQualification`, preventing double use.
+export ledger redeemedNullifiers: Set<Bytes<32>>;
+
+// Public count of qualified redemptions; reveals neither the hidden param nor the values.
+export ledger qualifiedCount: Counter;
+
+export circuit verifyAttestation(): [] {
+  A_verifyAttestation();
+}
+
+export pure circuit message(a: A_Claim): Vector<7, Field> {
+  return A_buildMessage(a);
+}
+
+export pure circuit nullifierOf(a: A_Claim): Bytes<32> {
+  return A_nullifierOf(a);
+}
+
+export pure circuit holderCommitment(secret: Bytes<32>): Bytes<32> {
+  return A_holderCommitment(secret);
+}
+
+export pure circuit subjectHash(s: HiddenParamSubject): Bytes<32> {
+  return persistentHash<HiddenParamSubject>(s);
+}
+
+export pure circuit hiddenParamCommit(value: Bytes<64>, salt: Bytes<32>): Bytes<32> {
+  return persistentHash<HiddenParam>(
+           HiddenParam { tag: pad(21, "thoth:hidden-param:v1"), value: value, salt: salt }
+           );
+}
+
+// Open a vaulted claim, bind it to the sealed method, host, path template and body
+// using the private `hiddenCommit`, and check `balance >= minBalance` and `tier == expectedTier`.
+export circuit redeemQualification(
+                 nullifier: Bytes<32>,
+                 hiddenCommit: Bytes<32>,
+                 minBalance: Uint<64>,
+                 expectedTier: Bytes<32>
+                 ): [] {
+  const c = A_openClaim(nullifier);
+  const subject = HiddenParamSubject { method: pinnedMethod,
+                                       host: pinnedHost,
+                                       path: pinnedPath,
+                                       body: pinnedBody,
+                                       hiddenCommit: hiddenCommit };
+  assert(persistentHash<HiddenParamSubject>(subject) == c.subjectHash, "Subject mismatch");
+  assert(c.present[0], "balance not present");
+  assert(c.values[0] >= minBalance, "balance below threshold");
+  assert(c.bytePresent[0], "tier not present");
+  assert(c.byteValues[0] == expectedTier, "tier mismatch");
+  const key = disclose(nullifier);
+  assert(!redeemedNullifiers.member(key), "Claim already redeemed");
+  redeemedNullifiers.insert(key);
+  qualifiedCount.increment(1);
+}
+
+// Prove knowledge of the opening `(value, salt)` for the claim's hidden-param commitment
+// without disclosing either on-chain. An app's own predicate over `value` goes here.
+export circuit proveHiddenParamOpening(nullifier: Bytes<32>, value: Bytes<64>, salt: Bytes<32>): [] {
+  const c = A_openClaim(nullifier);
+  const commit = hiddenParamCommit(value, salt);
+  const subject = HiddenParamSubject { method: pinnedMethod,
+                                       host: pinnedHost,
+                                       path: pinnedPath,
+                                       body: pinnedBody,
+                                       hiddenCommit: commit };
+  assert(persistentHash<HiddenParamSubject>(subject) == c.subjectHash, "Subject mismatch");
+}
+
+witness seedAppId(): Bytes<32>;
+
+witness freshWindow(): Uint<64>;
+
+witness maxWin(): Uint<64>;
+
+witness seedPolicies(): Vector<1, Bytes<32>>;
+
+witness seedMethod(): Bytes<32>;
+
+witness seedHost(): Bytes<32>;
+
+witness seedPath(): Bytes<32>;
+
+witness seedBody(): Bytes<32>;
+
+constructor() {
+  A_appId = disclose(seedAppId());
+  A_freshnessWindow = disclose(freshWindow());
+  A_maxWindow = disclose(maxWin());
+  for (const h of seedPolicies()) {
+    A_policyHashes.insert(disclose(h));
+  }
+  pinnedMethod = disclose(seedMethod());
+  pinnedHost = disclose(seedHost());
+  pinnedPath = disclose(seedPath());
+  pinnedBody = disclose(seedBody());
+  R_initRegistry();
+}
