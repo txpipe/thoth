@@ -56,3 +56,63 @@ jobs:
 
       - name: Run tests
         run: npx vitest run
+
+  native:
+    name: Native Rust (thoth-tlsn)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build packages
+        run: npm run build
+
+      - name: Cache Cargo
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            packages/tlsn/native/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('packages/tlsn/native/Cargo.lock', 'packages/tlsn/native/rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain
+        working-directory: packages/tlsn/native
+        run: rustup toolchain install
+
+      - name: Check Rust formatting
+        working-directory: packages/tlsn/native
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        working-directory: packages/tlsn/native
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run Rust tests
+        working-directory: packages/tlsn/native
+        run: cargo test --release --locked
+
+      - name: Build native release binary
+        working-directory: packages/tlsn/native
+        run: cargo build --release --locked
+
+      - name: Run TLSNotary live tests
+        env:
+          THOTH_TLSN_BIN: ${{ github.workspace }}/packages/tlsn/native/target/release/thoth-tlsn
+        run: npx vitest run packages/tlsn/test/live.test.ts
