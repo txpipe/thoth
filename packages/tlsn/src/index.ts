@@ -485,6 +485,13 @@ export interface TlsnDefinition {
 const sortKey = (value: object): string =>
   JSON.stringify(value, Object.keys(value as Record<string, unknown>).sort());
 
+// Code-unit order, not `localeCompare`: the client and the attestor must sort the same
+// policy the same way whatever locale each runs under, or their policy hashes differ.
+const bySortKey = (a: object, b: object): number => {
+  const [left, right] = [sortKey(a), sortKey(b)];
+  return left < right ? -1 : left > right ? 1 : 0;
+};
+
 /**
  * Parse a policy into the form every hash and check reads: hosts canonical,
  * deduplicated and sorted; slots sorted by index with `optional` filled; rule
@@ -499,12 +506,8 @@ export const normalizeTlsnPolicy = (policy: TlsnPolicy) => {
     slots: parsed.slots
       .map((slot) => ({ ...slot, optional: slot.optional ?? false }))
       .sort((a, b) => a.slot - b.slot),
-    responseMatches: [...parsed.responseMatches].sort((a, b) =>
-      sortKey(a).localeCompare(sortKey(b)),
-    ),
-    responseRedactions: [...parsed.responseRedactions].sort((a, b) =>
-      sortKey(a).localeCompare(sortKey(b)),
-    ),
+    responseMatches: [...parsed.responseMatches].sort(bySortKey),
+    responseRedactions: [...parsed.responseRedactions].sort(bySortKey),
     bodyPolicy: parsed.bodyPolicy,
     claimVersion: parsed.claimVersion ?? CLAIM_VERSION,
   };

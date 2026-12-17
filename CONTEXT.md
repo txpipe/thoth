@@ -107,7 +107,7 @@ The circuit hash of the subject. The app recomputes it in-circuit from private s
 _Avoid_: requestBinding, evidenceHash, metaHash.
 
 **Hidden param**:
-A tlsn@1 URL path segment of 1–64 bytes from `[0-9A-Za-z_-]` whose value stays unrevealed to notaries, attestors and the Midnight ledger; its length and position remain visible to notaries and attestors. The subject hashes the request path with each hidden param written `{}` and appends each hidden param's 32-byte commitment, which an app's circuit can open with `persistentHash`.
+A tlsn@1 URL path segment of 1–64 bytes from `[0-9A-Za-z_-]` whose value the prover keeps out of what it reveals to notaries, attestors and the Midnight ledger; its length and position remain visible to notaries and attestors, and so does the value itself if the server echoes it in a response slice the redactions reveal. The subject hashes the request path with each hidden param written `{}` and appends each hidden param's 32-byte commitment, which an app's circuit can open with `persistentHash`.
 _Avoid_: Private param, path secret, hidden path param, hidden path segment.
 
 **Holder**:

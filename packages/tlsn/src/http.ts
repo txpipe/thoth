@@ -294,6 +294,8 @@ export interface ParsedResponse {
   readonly headerLines: ReadonlyMap<string, ByteRange>;
   /** Chunk data ranges in the transcript, when the body is chunked. */
   readonly chunks?: readonly ByteRange[];
+  /** Where the last-chunk line ends, when the body is chunked; trailer fields follow it. */
+  readonly chunksEnd?: number;
   /** The body, de-chunked. */
   readonly body: Uint8Array;
 }
@@ -319,7 +321,8 @@ export const parseResponse = (data: Uint8Array): ParsedResponse => {
   let lineStart = statusLineEnd + 2;
   while (lineStart < headerEnd + 2) {
     const lineEnd = text.indexOf('\r\n', lineStart);
-    const name = text.slice(lineStart, lineEnd).split(': ')[0]?.toLowerCase() ?? '';
+    // Whitespace after the colon is optional in HTTP/1.1, so the name ends at the colon.
+    const name = text.slice(lineStart, lineEnd).split(':')[0]?.toLowerCase() ?? '';
     headerLines.set(name, [lineStart, lineEnd]);
     lineStart = lineEnd + 2;
   }
@@ -339,6 +342,7 @@ export const parseResponse = (data: Uint8Array): ParsedResponse => {
   }
   const chunks: ByteRange[] = [];
   let position = bodyStart;
+  let chunksEnd: number;
   for (;;) {
     const lineEnd = text.indexOf('\r\n', position);
     if (lineEnd < 0) {
@@ -348,7 +352,10 @@ export const parseResponse = (data: Uint8Array): ParsedResponse => {
     if (Number.isNaN(size) || position + 2 > data.length) {
       throw new Error('a response chunk size is malformed');
     }
-    if (size === 0) break;
+    if (size === 0) {
+      chunksEnd = lineEnd + 2;
+      break;
+    }
     const from = lineEnd + 2;
     if (from + size + 2 > data.length) {
       throw new Error('a response chunk is truncated');
@@ -357,7 +364,15 @@ export const parseResponse = (data: Uint8Array): ParsedResponse => {
     position = from + size + 2;
   }
   const body = new Uint8Array(Buffer.concat(chunks.map(([from, to]) => data.subarray(from, to))));
-  return { status: Number(status[1]), statusLineEnd, headerEnd, headerLines, chunks, body };
+  return {
+    status: Number(status[1]),
+    statusLineEnd,
+    headerEnd,
+    headerLines,
+    chunks,
+    chunksEnd,
+    body,
+  };
 };
 
 /** Decode a chunked body whose data may hold redaction markers; the framing must be readable. */

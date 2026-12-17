@@ -122,6 +122,10 @@ const checkHeaders = (headers: Readonly<Record<string, string>> = {}): [string, 
     if (['host', 'connection'].includes(name.toLowerCase())) {
       throw new Error(`the prover sets the ${name} header itself`);
     }
+    // tlsn@1 refuses a chunked request, so sending one would spend the request for no claim.
+    if (name.toLowerCase() === 'transfer-encoding') {
+      throw new Error('a tlsn@1 request cannot use Transfer-Encoding');
+    }
     return [name, value];
   });
 

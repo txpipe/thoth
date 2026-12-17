@@ -16,6 +16,7 @@ import { readRequest, redactedResponseText } from '../src/http.js';
 import {
   deriveTlsnClaim,
   hiddenParamCommitOf,
+  normalizeTlsnPolicy,
   observePresentation,
   TLSN_CLAIM_CONTEXT_EXTENSION,
   TLSN_LIMITS,
@@ -1229,6 +1230,56 @@ describe('tlsn@1 redaction', () => {
       /selects nothing/,
     );
   });
+
+  it('refuses a jsonPath selection it cannot locate exactly instead of revealing its container', () => {
+    const revealed = (body: string, jsonPath: string) => {
+      const received = `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${body}`;
+      return responseReveals(Buffer.from(received), [{ jsonPath }])
+        .map(([start, end]) => received.slice(start, end))
+        .slice(2);
+    };
+    expect(revealed('{"a":{"x":1,"y":[2,3]},"secret":4}', '$.a.*')).toEqual(['"x":1', '"y":[2,3]']);
+    expect(revealed('{"a":{"x":1,"y":[2,3]},"secret":4}', '$.a.y[*]')).toEqual(['2', '3']);
+    // jsonpath-plus prints the pointer `/a` for each of these keys, which is the whole object.
+    for (const key of ['^', '~', '@x()']) {
+      expect(() => revealed(`{"a":{"${key}":1,"secret":2}}`, '$.a.*')).toThrow(
+        /cannot be located exactly/,
+      );
+    }
+    // Here the printed pointer is `/a/b`, a different property with the same key.
+    expect(() => revealed('{"a":{"^":{"b":1},"b":2}}', '$.a.*.b')).toThrow(
+      /cannot be located exactly/,
+    );
+    // The document root has no parent and is still located.
+    const whole = 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"a":1}';
+    expect(responseReveals(Buffer.from(whole), [{ jsonPath: '$' }]).at(-1)?.[1]).toBe(whole.length);
+  });
+
+  it('reads a chunked response whatever follows the header colon, and keeps trailer fields hidden', () => {
+    const chunked = (header: string, tail: string) =>
+      `HTTP/1.1 200 OK\r\n${header}\r\n\r\n9\r\n{"n":123}\r\n0\r\n${tail}`;
+    for (const header of [
+      'Transfer-Encoding:chunked',
+      'Transfer-Encoding: chunked',
+      'Transfer-Encoding:\tchunked',
+    ]) {
+      const received = chunked(header, '\r\n');
+      expect(
+        responseReveals(Buffer.from(received), [{ jsonPath: '$.n' }]).map(([start, end]) =>
+          received.slice(start, end),
+        ),
+      ).toEqual(['HTTP/1.1 200 OK', `${header}\r\n\r\n9\r\n`, '"n":123', '\r\n0\r\n\r\n']);
+    }
+    const withTrailer = chunked('Transfer-Encoding: chunked', 'X-Session: s3cret\r\n\r\n');
+    const reveals = responseReveals(Buffer.from(withTrailer), [{ jsonPath: '$.n' }]);
+    expect(overlapsAny(reveals, rangeOf(withTrailer, 'X-Session: s3cret'))).toBe(false);
+    expect(reveals.at(-1)).toEqual([
+      rangeOf(withTrailer, '\r\n0\r\n')[0],
+      rangeOf(withTrailer, '\r\n0\r\n')[1],
+    ]);
+    // With no redactions the whole response is revealed, trailer fields included.
+    expect(responseReveals(Buffer.from(withTrailer), [])).toEqual([[0, withTrailer.length]]);
+  });
 });
 
 describe('tlsn@1 policy', () => {
@@ -1265,6 +1316,15 @@ describe('tlsn@1 policy', () => {
     expect(Buffer.from(tlsnPolicyHashOf(POLICY)).toString('hex')).toBe(
       '9ceda01340a2f243a57c844ce7f2ff5c35ad1fba8d75df23844d7f9128fd9a9b',
     );
+  });
+
+  it('sorts rule entries by code unit, so the hash does not depend on the locale', () => {
+    // A locale-aware comparison puts `a` before `B`; code units put `B` first.
+    const rules = (...values: string[]) => values.map((value) => ({ regex: value }));
+    expect(
+      normalizeTlsnPolicy({ ...POLICY, responseRedactions: rules('a', 'B', 'ä', 'z') })
+        .responseRedactions,
+    ).toEqual(rules('B', 'a', 'z', 'ä'));
   });
 });
 
@@ -1365,6 +1425,20 @@ rl.on('line', (line) => {
           context: { [TLSN_CLAIM_CONTEXT_KEY]: digestHex },
         }),
       ).rejects.toThrow(/line break/);
+      for (const headers of [
+        { publicHeaders: { 'Transfer-Encoding': 'chunked' } },
+        { secretHeaders: { 'transfer-encoding': 'chunked' } },
+      ]) {
+        await expect(
+          prover.prove({
+            url: `https://${HOST}/path/ok`,
+            method: 'POST',
+            body: 'x',
+            ...headers,
+            context: { [TLSN_CLAIM_CONTEXT_KEY]: digestHex },
+          }),
+        ).rejects.toThrow(/cannot use Transfer-Encoding/);
+      }
       await expect(
         prover.prove({
           url: `https://${HOST}/path/ok`,

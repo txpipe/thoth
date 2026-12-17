@@ -3,7 +3,7 @@
 
 import { JSONPath } from 'jsonpath-plus';
 import { type ByteRange, type ParsedResponse, parseResponse } from './http.js';
-import { parseRangedJson, spanAtPointer } from './json.js';
+import { parseRangedJson, pointerTokens, spanAtTokens } from './json.js';
 import { compileRule } from './regex.js';
 
 /** One slice of the response to reveal; everything not selected stays hidden. */
@@ -110,6 +110,43 @@ const toTranscript = (response: ParsedResponse, offset: number, end: boolean): n
   return response.chunks.at(-1)?.[1] ?? bodyStart;
 };
 
+/** One jsonpath-plus result: where it says the value is, and the container that holds it. */
+interface JsonPathSelection {
+  readonly pointer: string;
+  readonly parent: unknown;
+  readonly parentProperty: string | number | null;
+}
+
+/**
+ * The reference tokens that lead to a selection, or `undefined` when its pointer does not.
+ *
+ * jsonpath-plus leaves some property names out of the pointer it prints. Such a
+ * pointer resolves to a containing object, and revealing that object's span
+ * would disclose properties the redaction never selected. So the pointer only
+ * locates the selection's container, which must be the very object the
+ * selection names as its parent, and the key comes from the selection itself.
+ */
+const tokensOfSelection = (json: unknown, selection: JsonPathSelection): string[] | undefined => {
+  const tokens = pointerTokens(selection.pointer);
+  if (tokens === undefined) {
+    return undefined;
+  }
+  if (selection.parent === null) {
+    return tokens.length === 0 ? tokens : undefined;
+  }
+  const containerTokens = tokens.slice(0, -1);
+  let container: unknown = json;
+  for (const token of containerTokens) {
+    container =
+      typeof container === 'object' && container !== null && Object.hasOwn(container, token)
+        ? (container as Record<string, unknown>)[token]
+        : undefined;
+  }
+  return container === selection.parent
+    ? [...containerTokens, String(selection.parentProperty)]
+    : undefined;
+};
+
 /** The body slices one redaction selects, as `[start, end)` in the de-chunked body. */
 const selectedSlices = (body: string, redaction: TlsnResponseRedaction): ByteRange[] => {
   if (redaction.xPath !== undefined) {
@@ -124,26 +161,34 @@ const selectedSlices = (body: string, redaction: TlsnResponseRedaction): ByteRan
     return [start + match.index, start + match.index + match[0].length];
   };
   if (redaction.jsonPath) {
-    let pointers: unknown;
+    let selections: unknown;
+    let json: unknown;
     let tree: ReturnType<typeof parseRangedJson>;
     try {
       tree = parseRangedJson(body);
-      pointers = JSONPath({
+      json = JSON.parse(body);
+      selections = JSONPath({
         path: redaction.jsonPath,
-        json: JSON.parse(body) as object,
+        json: json as object,
         wrap: false,
-        resultType: 'pointer',
+        resultType: 'all',
         eval: 'safe',
       });
     } catch {
       throw new RedactionError('the response body is not JSON a jsonPath can select from');
     }
-    if (pointers === undefined || pointers === null) {
+    if (selections === undefined || selections === null) {
       throw new RedactionError(`jsonPath ${JSON.stringify(redaction.jsonPath)} selects nothing`);
     }
     const slices: ByteRange[] = [];
-    for (const pointer of Array.isArray(pointers) ? pointers : [pointers]) {
-      const span = typeof pointer === 'string' ? spanAtPointer(tree, pointer) : undefined;
+    for (const selection of Array.isArray(selections) ? selections : [selections]) {
+      const tokens = tokensOfSelection(json, selection as JsonPathSelection);
+      if (tokens === undefined) {
+        throw new RedactionError(
+          `jsonPath ${JSON.stringify(redaction.jsonPath)} selects a property that cannot be located exactly`,
+        );
+      }
+      const span = spanAtTokens(tree, tokens);
       if (span === undefined) continue;
       slices.push(
         redaction.regex
@@ -167,8 +212,9 @@ const selectedSlices = (body: string, redaction: TlsnResponseRedaction): ByteRan
  *
  * With no redactions, the whole response. Otherwise the status line, the blank
  * line ending the headers, the `Date`, `Content-Type` and `Transfer-Encoding`
- * header lines, the chunk framing, and each redaction's slices. A `jsonPath`
- * reveals the selected property's key and value, or the selected element.
+ * header lines, the chunk framing without trailer fields, and each redaction's
+ * slices. A `jsonPath` reveals the selected property's key and value, or the
+ * selected element.
  *
  * @throws {@link RedactionError} if the response is not a 2xx or a redaction
  *   selects nothing.
@@ -199,7 +245,13 @@ export const responseReveals = (
       reveals.push([previous, from]);
       previous = to;
     }
-    reveals.push([previous, received.length]);
+    // Trailer fields are headers the redactions never selected, so only the framing is
+    // revealed: up to the last-chunk line, and the final CRLF when nothing sits before it.
+    const chunksEnd = response.chunksEnd ?? received.length;
+    reveals.push([previous, chunksEnd]);
+    if (received.length - chunksEnd === 2) {
+      reveals.push([chunksEnd, received.length]);
+    }
   }
   const body = latin1(response.body);
   for (const redaction of redactions) {

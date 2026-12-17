@@ -160,22 +160,26 @@ export const parseRangedJson = (text: string): RangedJson => {
   return root;
 };
 
-/**
- * The span a JSON pointer selects, as Reclaim reveals it: a property's key and
- * value, an array element, or the whole document for the empty pointer.
- * `undefined` when the pointer selects nothing.
- */
-export const spanAtPointer = (root: RangedJson, pointer: string): JsonSpan | undefined => {
+/** A JSON pointer's reference tokens, unescaped; `undefined` when the text is not a pointer. */
+export const pointerTokens = (pointer: string): string[] | undefined => {
   if (pointer === '') {
-    return root.span;
+    return [];
   }
   if (!pointer.startsWith('/')) {
     return undefined;
   }
-  const tokens = pointer
+  return pointer
     .slice(1)
     .split('/')
     .map((token) => token.replace(/~1/g, '/').replace(/~0/g, '~'));
+};
+
+/**
+ * The span a JSON pointer's reference tokens select, as Reclaim reveals it: a
+ * property's key and value, an array element, or the whole document for no
+ * tokens. `undefined` when they select nothing.
+ */
+export const spanAtTokens = (root: RangedJson, tokens: readonly string[]): JsonSpan | undefined => {
   let node: RangedJson = root;
   let span: JsonSpan = root.span;
   for (const token of tokens) {
