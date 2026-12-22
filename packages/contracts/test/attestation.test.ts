@@ -731,6 +731,10 @@ describe('mock attestation', () => {
         await submit(claim);
       });
 
+      it('seals the deploy-time retention period', () => {
+        expect(sim.ledgerView().A_retentionPeriod).toBe(RETENTION);
+      });
+
       it('trims a claim after retention + window + freshness', async () => {
         const before = sim.ledgerView().A_claimsVault;
         sim.now = Number(NOW + FRESHNESS + RETENTION + 10n);
@@ -751,6 +755,16 @@ describe('mock attestation', () => {
         await expect(sim.call('verifyAttestation', attWith(claim))).rejects.toThrow(
           'Window too old',
         );
+      });
+
+      it('is not submittable at the instant it becomes trimmable', async () => {
+        const threshold = NOW + FRESHNESS + RETENTION + 10n; // windowEnd = NOW + 10
+        sim.now = Number(threshold);
+        await expect(sim.call('verifyAttestation', attWith(claim))).rejects.toThrow(
+          'Window too old',
+        );
+        await sim.call('trimClaim', ps(), claimNull);
+        expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(false);
       });
 
       it('does not open a trimmed claim', async () => {
@@ -777,7 +791,7 @@ describe('mock attestation', () => {
       });
     });
 
-    describe('retention period zero', async () => {
+    describe('retention period zero', () => {
       beforeEach(async () => {
         sim = await MockAttestationSim.create(createPrivateState(holder), registryKeys, {
           freshnessWindow: FRESHNESS,
@@ -802,17 +816,23 @@ describe('mock attestation', () => {
       });
     });
 
-    it('does not trim a claim when window + freshness + retention overflows', async () => {
-      const MAX_UINT_64 = BigInt(2 ** 64);
+    it('does not trim a claim when windowEnd + freshness + retention overflows', async () => {
+      const MAX_UINT_64 = 2n ** 64n;
       sim = await MockAttestationSim.create(createPrivateState(holder), registryKeys, {
         maxWindow: MAX_UINT_64 - 1n,
         freshnessWindow: MAX_UINT_64 / 2n,
         retentionPeriod: MAX_UINT_64 / 2n,
       });
       sim.now = Number(NOW);
-      submit(claim, NOW);
-      sim.now = Number(MAX_UINT_64);
-      await expect(sim.call('trimClaim', ps(), claimNull)).rejects.toThrow();
+      await submit(claim, NOW);
+      expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(true);
+      // Past the value the sum would wrap to (windowEnd), so a truncating cast
+      // would let the trim through. The cast guard must reject instead.
+      sim.now = Number(NOW + 20n);
+      await expect(sim.call('trimClaim', ps(), claimNull)).rejects.toThrow(
+        /cast from Field or Uint value to smaller Uint value failed/,
+      );
+      expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(true);
     });
   });
 });
