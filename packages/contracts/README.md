@@ -39,7 +39,7 @@ import "attestor_registry"<3> prefix R_;
 
 export { A_Claim, A_ClaimEntry };
 
-export { A_appId, A_freshnessWindow, A_maxWindow, A_policyHashes, A_claimsVault };
+export { A_appId, A_freshnessWindow, A_maxWindow, A_ retentionPeriod, A_policyHashes, A_claimsVault };
 
 witness seedPolicies(): Vector<1, Bytes<32>>;
 
@@ -48,6 +48,7 @@ constructor(appId: Bytes<32>) {
   A_appId = disclose(appId);
   A_freshnessWindow = disclose(3600); // submittable up to an hour after the window ends
   A_maxWindow = disclose(300); // an observation spans at most five minutes
+  A_retentionPeriod = disclose(2592000) // an observation stays openable for a month at most
   for (const h of seedPolicies()) {
     A_policyHashes.insert(disclose(h));
   }
@@ -194,6 +195,10 @@ From the [glossary](https://github.com/txpipe/thoth/blob/main/CONTEXT.md):
 - The observation identity has not been accepted before: its nullifier is
   not in the claims vault (`"Observation replay"`). The claim is then vaulted
   under that nullifier.
+- A vaulted claim stays openable while the block time is before the claim's
+  `windowEnd + freshnessWindow + retentionPeriod`. After that it is considered
+  expired and can be trimmed by anyone. Once a claim is trimmed it cannot be
+  reopened nor resubmitted.
 
 `openClaim(nullifier)` rejects an unknown nullifier (`"Unknown claim"`), a
 caller whose secret does not own the entry (`"Claim not bound to caller"`) and
