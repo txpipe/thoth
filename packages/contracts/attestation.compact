@@ -101,6 +101,9 @@ module attestation<#V, #W, #N, #M> {
   /// Longest accepted observation window in seconds, sealed by the top-level
   /// constructor.
   export sealed ledger maxWindow: Uint<64>;
+  /// Seconds after `windowEnd` + `freshnessWindow` a claim can stay present in
+  /// the claims vault (ADR 0018).
+  export sealed ledger retentionPeriod: Uint<64>;
   /// Accepted policy hashes, sealed by the top-level constructor (ADR 0008).
   export sealed ledger policyHashes: Set<Bytes<32>>;
   /// Accepted claims, keyed by their nullifier. A key present here is an
@@ -241,5 +244,16 @@ module attestation<#V, #W, #N, #M> {
     const observation = observationOf(claim);
     assert(persistentHash<Observation>(observation) == key, "Claim does not match nullifier");
     return observation;
+  }
+
+  /// Remove a claim vaulted under `nullifier`. Fails if such nullifier doesn't
+  /// exist or if the claim is still fresh relative to the retention period.
+  export circuit trimClaim(nullifier: Bytes<32>): [] {
+    assert((claimsVault.member(nullifier)), "Claim nullifier doesn't exist");
+    const claim = claimsVault.lookup(nullifier);
+    assert(blockTimeGte(disclose((claim.windowEnd + freshnessWindow + retentionPeriod) as Uint<64>)),
+           "Claim isn't expired"
+           );
+    claimsVault.remove(nullifier);
   }
 }

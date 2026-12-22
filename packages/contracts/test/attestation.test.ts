@@ -703,4 +703,109 @@ describe('mock attestation', () => {
       ).rejects.toThrow('Host not accepted');
     });
   });
+
+  describe('retention period', () => {
+    const NOW = 1_800_000_000n;
+    const FRESHNESS = 3600n;
+    const RETENTION = 120n;
+    const claim = makeClaim({ windowStart: NOW - 10n, windowEnd: NOW + 10n });
+    const claimNull = nullifierOfClaim(claim);
+
+    // Submit a claim observed over [windowStart, windowEnd] at block time `at`.
+    const submit = (claim: A_Claim, at = NOW) => {
+      sim.now = Number(at);
+      return sim.call('verifyAttestation', attWith(claim));
+    };
+
+    const attWith = (claim: A_Claim) => {
+      const signed = signClaim(claim, signers);
+      return ps({ ...signed, holderSecret: holder });
+    };
+
+    describe('retention period of 2 minutes', () => {
+      beforeEach(async () => {
+        sim = await MockAttestationSim.create(createPrivateState(holder), registryKeys, {
+          freshnessWindow: FRESHNESS,
+          retentionPeriod: RETENTION,
+        });
+        await submit(claim);
+      });
+
+      it('trims a claim after retention + window + freshness', async () => {
+        const before = sim.ledgerView().A_claimsVault;
+        sim.now = Number(NOW + FRESHNESS + RETENTION + 10n);
+        await sim.call('trimClaim', ps(), claimNull);
+        expect(sim.ledgerView().A_claimsVault.size()).toBe(before.size() - 1n);
+        expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(false);
+      });
+
+      it('does not trim a claim before window + freshness + retention', async () => {
+        sim.now = Number(NOW + FRESHNESS + RETENTION + 9n);
+        await expect(sim.call('trimClaim', ps(), claimNull)).rejects.toThrow(`Claim isn't expired`);
+      });
+
+      it('does not re-submit a trimmed claim', async () => {
+        sim.now = Number(NOW + FRESHNESS + RETENTION + 10n);
+        await sim.call('trimClaim', ps(), claimNull);
+        expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(false);
+        await expect(sim.call('verifyAttestation', attWith(claim))).rejects.toThrow(
+          'Window too old',
+        );
+      });
+
+      it('does not open a trimmed claim', async () => {
+        sim.now = Number(NOW + FRESHNESS + RETENTION + 10n);
+        await sim.call('trimClaim', ps(), claimNull);
+        await expect(
+          sim.call('openAndRead', ps(attWith(claim)), claimNull, 0n, 0n),
+        ).rejects.toThrow('Unknown claim');
+      });
+
+      it('any caller can trim', async () => {
+        const before = sim.ledgerView().A_claimsVault;
+        sim.now = Number(NOW + FRESHNESS + RETENTION + 10n);
+        await sim.call('trimClaim', ps({ holderSecret: randomBytes(32) }), claimNull);
+        expect(sim.ledgerView().A_claimsVault.size()).toBe(before.size() - 1n);
+        expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(false);
+      });
+    });
+
+    describe('retention period zero', async () => {
+      beforeEach(async () => {
+        sim = await MockAttestationSim.create(createPrivateState(holder), registryKeys, {
+          freshnessWindow: FRESHNESS,
+          retentionPeriod: 0n,
+        });
+        await submit(claim);
+      });
+
+      it('trims a claim after window + freshness with retention zero', async () => {
+        const before = sim.ledgerView().A_claimsVault;
+        sim.now = Number(NOW + FRESHNESS + 10n);
+        await sim.call('trimClaim', ps({ holderSecret: randomBytes(32) }), claimNull);
+        expect(sim.ledgerView().A_claimsVault.size()).toBe(before.size() - 1n);
+        expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(false);
+      });
+
+      it('does not trim a claim before window + freshness with retention zero', async () => {
+        sim.now = Number(NOW + FRESHNESS + 9n);
+        await expect(
+          sim.call('trimClaim', ps({ holderSecret: randomBytes(32) }), claimNull),
+        ).rejects.toThrow(`Claim isn't expired`);
+      });
+    });
+
+    it('does not trim a claim when window + freshness + retention overflows', async () => {
+      const MAX_UINT_64 = BigInt(2 ** 64);
+      sim = await MockAttestationSim.create(createPrivateState(holder), registryKeys, {
+        maxWindow: MAX_UINT_64 - 1n,
+        freshnessWindow: MAX_UINT_64 / 2n,
+        retentionPeriod: MAX_UINT_64 / 2n,
+      });
+      sim.now = Number(NOW);
+      submit(claim, NOW);
+      sim.now = Number(MAX_UINT_64);
+      await expect(sim.call('trimClaim', ps(), claimNull)).rejects.toThrow();
+    });
+  });
 });

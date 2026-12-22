@@ -22,6 +22,8 @@ export const nowSeconds = (): bigint => BigInt(Math.floor(Date.now() / 1000));
 export const DEFAULT_FRESHNESS_WINDOW = 86400n;
 /** Default mock maximum observation window: five minutes. */
 export const DEFAULT_MAX_WINDOW = 300n;
+/** Default mock retention period for a claim: one day after a claim's window plus freshness. */
+export const DEFAULT_RETENTION_PERIOD = 86400n;
 
 // The app id and the two policy hashes the mock seals at deploy. A second app
 // id and a third, unsealed hash stand in for another app's claim and a laxer
