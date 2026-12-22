@@ -195,7 +195,7 @@ The SHA-256 of the observation identity. The attestors sign it in the message, a
 _Avoid_: Replay marker, nonce.
 
 **Claims vault**:
-The store of accepted claims, keyed by their nullifier. Each entry holds the vault pseudonym and the window, not the claim values. A holder opens a claim with its nullifier and their secret and gets back its observation identity (ADR 0016). A claim is considered expired after the block time is bigger than a claim's window plus the freshness window plus the retention period. An expired claim can be trimmed by anyone. Once an expired claim is trimmed it cannot be reopened nor resubmitted.
+The store of accepted claims, keyed by their nullifier. Each entry holds the vault pseudonym and the window, not the claim values. A holder opens a claim with its nullifier and their secret and gets back its observation identity (ADR 0016). A claim is considered expired once the block time has reached the end of its window plus the freshness window plus the retention period. An expired claim can be trimmed by anyone; until it is trimmed it can still be opened. Once trimmed it cannot be reopened nor resubmitted (ADR 0018).
 _Avoid_: Vault, storage.
 
 ## Relationships
