@@ -1,5 +1,0 @@
-# Claims expire after a retention period
-
-Status: proposed
-
-The contract includes a `retention` sealed ledger field that expresses in seconds how long after the Claim's window and the freshness window end it may be trimmed. A claim's window is an interval during which the observation happened. The freshness window sets how long after a claim's window ends it may still be submitted to the contract. The `retention` period fixes an expiration for claims that have already been submitted and accepted into the contract. The check adds both freshness window and window end to ensure that even if a contract's retention period is zero a fresh claim can't be trimmed.
