@@ -741,7 +741,7 @@ describe('mock attestation', () => {
 
       it('does not trim a claim before window + freshness + retention', async () => {
         sim.now = Number(NOW + FRESHNESS + RETENTION + 9n);
-        await expect(sim.call('trimClaim', ps(), claimNull)).rejects.toThrow(`Claim isn't expired`);
+        await expect(sim.call('trimClaim', ps(), claimNull)).rejects.toThrow('Unexpired claim');
       });
 
       it('does not re-submit a trimmed claim', async () => {
@@ -768,6 +768,13 @@ describe('mock attestation', () => {
         expect(sim.ledgerView().A_claimsVault.size()).toBe(before.size() - 1n);
         expect(sim.ledgerView().A_claimsVault.member(claimNull)).toBe(false);
       });
+
+      it('does not trim an unknown claim nullifier', async () => {
+        const before = sim.ledgerView().A_claimsVault;
+        sim.now = Number(NOW + FRESHNESS + RETENTION + 10n);
+        await expect(sim.call('trimClaim', ps(), randomBytes(32))).rejects.toThrow('Unknown claim');
+        expect(sim.ledgerView().A_claimsVault.size()).toBe(before.size());
+      });
     });
 
     describe('retention period zero', async () => {
@@ -791,7 +798,7 @@ describe('mock attestation', () => {
         sim.now = Number(NOW + FRESHNESS + 9n);
         await expect(
           sim.call('trimClaim', ps({ holderSecret: randomBytes(32) }), claimNull),
-        ).rejects.toThrow(`Claim isn't expired`);
+        ).rejects.toThrow('Unexpired claim');
       });
     });
 

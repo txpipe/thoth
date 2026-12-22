@@ -249,10 +249,10 @@ module attestation<#V, #W, #N, #M> {
   /// Remove a claim vaulted under `nullifier`. Fails if such nullifier doesn't
   /// exist or if the claim is still fresh relative to the retention period.
   export circuit trimClaim(nullifier: Bytes<32>): [] {
-    assert((claimsVault.member(nullifier)), "Claim nullifier doesn't exist");
+    assert((claimsVault.member(nullifier)), "Unknown claim");
     const claim = claimsVault.lookup(nullifier);
     assert(blockTimeGte(disclose((claim.windowEnd + freshnessWindow + retentionPeriod) as Uint<64>)),
-           "Claim isn't expired"
+           "Unexpired claim"
            );
     claimsVault.remove(nullifier);
   }
