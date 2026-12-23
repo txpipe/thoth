@@ -44,8 +44,10 @@ thoth/
 │   │   ├── attestor_registry.compact  # pinned attestor keys, checks the N named signatures
 │   │   ├── bench/                     # proving benchmark (npm run bench)
 │   │   ├── examples/example_app.compact  # a 2-of-3 embedding
+│   │   ├── examples/tlsn_hidden_param_app.compact  # a 2-of-3 tlsn@1 embedding with hidden params
 │   │   └── test/                      # simulator tests, mock contracts, helpers
 │   ├── core/                   # @txpipe/thoth-core: keyless claim and law types
+│   ├── tlsn/                   # @txpipe/thoth-tlsn: the tlsn@1 TLSNotary kind (prototype), native/ is its Rust tool
 │   └── zk-tls/                 # @txpipe/thoth-zk-tls: the zkFetch kind (attestor, client, prover)
 ├── .changeset/                 # pending changesets and their config
 ├── .github/                    # CI and release workflows, setup-compact action
@@ -129,6 +131,9 @@ change how it runs:
 `packages/zk-tls/test/live.test.ts` runs against two real witnesses and skips
 unless `WITNESS_URLS` names them; see the attestor guide's
 [live check](packages/zk-tls/docs/attestor-guide.md#live-check).
+`packages/tlsn/test/live.test.ts` runs real TLSNotary sessions against a local
+HTTPS server and skips unless `THOTH_TLSN_BIN` names a `thoth-tlsn` binary,
+built with `npm run build:native --workspace=packages/tlsn` (needs Rust).
 `packages/cardano/test/live.test.ts` runs against one real UTxO-RPC endpoint
 and skips unless `DOLOS_URL` names it; see the cardano dApp guide's
 [live check](packages/cardano/docs/dapp-integration.md#live-check).
@@ -172,7 +177,9 @@ checks.
 ## CI and commits
 
 CI (`.github/workflows/`) compiles the Compact contracts and runs the type
-check, vitest and Biome on every push and pull request. Every action is pinned
+check, vitest and Biome on every push and pull request. A second job checks
+`packages/tlsn/native` with `cargo fmt`, Clippy and `cargo test`, then runs the
+tlsn live check against the binary it built. Every action is pinned
 to a commit SHA, with its version in a comment, and Dependabot bumps both.
 Locally, the pre-commit hook runs Biome on the staged files and the Compact
 format check, and the pre-push hook runs Biome, the contract compilation, the
