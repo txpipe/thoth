@@ -50,9 +50,6 @@
   "overrides": {
     "@connectrpc/connect-node": {
       "undici": "^8.13.1"
-    },
-    "ethers": {
-      "ws": "^8.23.0"
     }
   }
 }
