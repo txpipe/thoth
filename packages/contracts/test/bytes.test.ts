@@ -94,6 +94,17 @@ describe('bytes claim wire', () => {
   });
 });
 
+describe('retention period seal', () => {
+  it('seals the deploy-time retention period', async () => {
+    const deployed = await MockAttestationBytesSim.create(
+      createPrivateState<B_Claim>(holder),
+      registryKeys,
+      { retentionPeriod: 120n },
+    );
+    expect(deployed.ledgerView().B_retentionPeriod).toBe(120n);
+  });
+});
+
 describe('the absent-slot law in the simulator', () => {
   beforeEach(async () => {
     sim = await MockAttestationBytesSim.create(createPrivateState<B_Claim>(holder), registryKeys);

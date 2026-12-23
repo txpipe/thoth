@@ -13,7 +13,9 @@ import { pureCircuits as bytesPureCircuits } from '../artifacts/mock_attestation
 import {
   atSlots,
   DEFAULT_BYTE_VALUE,
+  DEFAULT_FRESHNESS_WINDOW,
   DEFAULT_HOLDER_SECRET,
+  DEFAULT_RETENTION_PERIOD,
   makeByteClaim,
   makeClaim,
   makeNotaryKey,
@@ -76,6 +78,9 @@ const capture = async (): Promise<Captured[]> => {
   await onNumeric('openAndReadPresence', nullifier, true, true);
   await onNumeric('openAndRequireMetric0', nullifier, 100n);
   await onNumeric('openAndBindHost', nullifier, subject, subject.host);
+  numeric.now = Number(claim.windowEnd + DEFAULT_FRESHNESS_WINDOW + DEFAULT_RETENTION_PERIOD + 1n);
+  await onNumeric('trimClaim', nullifier);
+  numeric.now = null;
 
   const bytes = await MockAttestationBytesSim.create(
     createPrivateState(holderSecret),

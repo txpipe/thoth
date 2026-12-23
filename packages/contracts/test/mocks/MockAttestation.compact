@@ -11,7 +11,7 @@ import "../../attestor_registry"<3> prefix R_;
 
 export { A_Claim, A_ClaimEntry, A_Observation };
 
-export { A_appId, A_freshnessWindow, A_maxWindow, A_policyHashes, A_claimsVault };
+export { A_appId, A_freshnessWindow, A_maxWindow, A_retentionPeriod, A_policyHashes, A_claimsVault };
 
 // A four-field subject, so a test can check `persistentHash<Subject>` against
 // the off-chain subject hash in `@txpipe/thoth-core/claim-context`.
@@ -81,6 +81,10 @@ export circuit openAndBindHost(nullifier: Bytes<32>, s: Subject, host: Bytes<32>
   assert(s.host == host, "Host not accepted");
 }
 
+export circuit trimClaim(nullifier: Bytes<32>): [] {
+  A_trimClaim(disclose(nullifier));
+}
+
 witness seedAppId(): Bytes<32>;
 
 witness freshWindow(): Uint<64>;
@@ -88,6 +92,8 @@ witness freshWindow(): Uint<64>;
 witness maxWin(): Uint<64>;
 
 witness seedPolicies(): Vector<2, Bytes<32>>;
+
+witness retention(): Uint<64>;
 
 constructor() {
   A_appId = disclose(seedAppId());
@@ -97,4 +103,5 @@ constructor() {
     A_policyHashes.insert(disclose(h));
   }
   R_initRegistry();
+  A_retentionPeriod = disclose(retention());
 }

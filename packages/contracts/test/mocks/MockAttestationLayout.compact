@@ -37,10 +37,13 @@ witness maxWin(): Uint<64>;
 
 witness seedPolicies(): Vector<2, Bytes<32>>;
 
+witness retention(): Uint<64>;
+
 constructor() {
   L_appId = disclose(seedAppId());
   L_freshnessWindow = disclose(freshWindow());
   L_maxWindow = disclose(maxWin());
+  L_retentionPeriod = disclose(retention());
   for (const h of seedPolicies()) {
     L_policyHashes.insert(disclose(h));
   }
