@@ -14,19 +14,34 @@ import type { Claim } from '@txpipe/thoth-core/claim';
 import { bytes32Schema } from '@txpipe/thoth-core/claim';
 import { z } from 'zod';
 import {
+  type BurnPolicy,
   CARDANO_LIMITS,
   type CardanoDefinition,
   type CardanoLocator,
   type CardanoObservation,
   type CardanoPolicy,
   cardanoClaimSchema,
-  cardanoEvidenceSchema,
-  cardanoObservationSchema,
+  cardanoMintEvidenceSchema,
+  cardanoMintObservationSchema,
+  cardanoOutputEvidenceSchema,
+  cardanoOutputObservationSchema,
   cardanoPolicySchema,
   deriveCardanoClaim,
+  type MintLocator,
+  type MintObservation,
+  type MintPolicy,
+  type OutputLocator,
+  type OutputObservation,
+  type OutputPolicy,
 } from '../index.js';
+import {
+  checkMintLocatorMatchesObservation,
+  checkMintLocatorMatchesPolicy,
+  checkMintObservationMatchesPolicy,
+} from '../mint/verify.js';
 import { checkLocatorMatchesObservation, checkObservationMatchesPolicy } from '../output/verify.js';
 import { assertPolicySlotsInRange } from '../policy.js';
+import { unsupportedPolicyKind } from '../verify.js';
 
 /** A claim this kind signs: the standard claim, with numeric and byte slots. */
 export type CardanoClaim = Claim<number, number>;
@@ -37,6 +52,16 @@ export type CardanoAttestationInput = AttestationInput<
   z.input<CardanoDefinition['evidence']>,
   z.input<CardanoDefinition['claim']>
 >;
+
+/** The locator type corresponding to a cardano@1 policy variant. */
+export type CardanoLocatorFor<P extends CardanoPolicy> = P extends OutputPolicy
+  ? OutputLocator
+  : MintLocator;
+
+/** The observation type corresponding to a cardano@1 policy variant. */
+export type CardanoObservationFor<P extends CardanoPolicy> = P extends OutputPolicy
+  ? OutputObservation
+  : MintObservation;
 
 /** Why one attestor's attempt was dropped. Carries no remote error text. */
 export interface CardanoAttestorFailure {
@@ -95,7 +120,7 @@ export interface CardanoCollectOptions {
 }
 
 /** What a cardano client needs to read an event and vet its attestors. */
-export interface CardanoClientConfig<PK, S> {
+export interface CardanoClientConfig<PK, S, P extends CardanoPolicy = CardanoPolicy> {
   /** The app's pinned attestors, each at its registry slot. */
   readonly trusted: TrustedSet<CardanoDefinition, PK>;
   /** How the client reaches a remote attestor. */
@@ -103,7 +128,7 @@ export interface CardanoClientConfig<PK, S> {
   /** Signature verification for the app's scheme. */
   readonly verifier: AttestationVerifier<PK, S>;
   /** The policy every attestor enforces. */
-  readonly policy: CardanoPolicy;
+  readonly policy: P;
   /** The app the claim is for, 32 bytes. */
   readonly appId: Uint8Array;
   /** The contract's numeric value count. */
@@ -114,11 +139,13 @@ export interface CardanoClientConfig<PK, S> {
    * The app's own read of the event; the attestors read it again themselves.
    * `collect` stops waiting for it at `expiresAt`.
    */
-  readonly read: (locator: CardanoLocator) => CardanoObservation | Promise<CardanoObservation>;
+  readonly read: (
+    locator: CardanoLocatorFor<P>,
+  ) => CardanoObservationFor<P> | Promise<CardanoObservationFor<P>>;
 }
 
 /** A cardano client bound to one trusted set, policy and app. */
-export interface CardanoClient<PK, S> {
+export interface CardanoClient<PK, S, L extends CardanoLocator = CardanoLocator> {
   /**
    * Read `locator` once, derive its claim, and collect a threshold of
    * attestations over that exact claim.
@@ -130,13 +157,10 @@ export interface CardanoClient<PK, S> {
    * @throws {@link CardanoThresholdError} if the options are invalid, the
    *   deadline expires, or the candidates run out before the threshold.
    * @throws `ZodError` if the locator or the read fails its schema.
-   * @throws if the read does not match the locator or the policy, or the claim
-   *   derivation fails.
+   * @throws if the locator is outside the policy's asset pin, the read does
+   *   not match the locator or the policy, or the claim derivation fails.
    */
-  collect(
-    locator: CardanoLocator,
-    options: CardanoCollectOptions,
-  ): Promise<CardanoAttestment<PK, S>>;
+  collect(locator: L, options: CardanoCollectOptions): Promise<CardanoAttestment<PK, S>>;
 }
 
 /** `setTimeout`'s largest delay; a longer one fires at once. */
@@ -270,18 +294,21 @@ const runAttempt = async <PK, S>(
 /**
  * Build a cardano@1 client.
  *
- * The policy, app id and value count are fixed at init; a collection reads the
- * event, checks its own read against the locator and policy, derives the
- * claim, asks the trusted attestors until a threshold signs it, and keeps only
- * the replies that equal the derived claim and verify against their pinned
- * key.
+ * The policy, app id and value count are fixed at init, and `read` and
+ * `collect` narrow statically to the policy variant's locator and observation
+ * types. A collection reads the event, checks its own read against the locator
+ * and policy, derives the claim, asks the trusted attestors until a threshold
+ * signs it, and keeps only the replies that equal the derived claim and verify
+ * against their pinned key.
  *
  * @throws `ZodError` if the policy, app id or slot count fails its schema, or a
  *   slot count exceeds {@link CARDANO_LIMITS}.
  * @throws if a policy slot does not fit the claim size.
  */
 export const cardanoClient = {
-  init<PK, S>(config: CardanoClientConfig<PK, S>): CardanoClient<PK, S> {
+  init<PK, S, P extends CardanoPolicy>(
+    config: CardanoClientConfig<PK, S, P>,
+  ): CardanoClient<PK, S, CardanoLocatorFor<P>> {
     const policy = cardanoPolicySchema.parse(config.policy);
     const appId = bytes32Schema.parse(config.appId);
     const valueSlots = z
@@ -299,7 +326,10 @@ export const cardanoClient = {
     // Same guard `deriveCardanoClaim` enforces later; fail at init instead of
     // on the first collect.
     assertPolicySlotsInRange(policy.slots, valueSlots, byteSlots);
-    const { trusted, transport, verifier, read } = config;
+    const { trusted, transport, verifier } = config;
+    const read = config.read as unknown as (
+      locator: CardanoLocator,
+    ) => CardanoObservation | Promise<CardanoObservation>;
 
     return {
       collect: async (locator, supplied) => {
@@ -307,23 +337,50 @@ export const cardanoClient = {
         if (Date.now() >= options.expiresAt) {
           throw new CardanoThresholdError('expired');
         }
-        // The client's own input is unvalidated until here; fail with the
-        // evidence schema's message instead of a provider or threshold error.
-        const checkedLocator = cardanoEvidenceSchema.parse(locator);
+        // Validate the locator against this policy's own variant before
+        // checking candidate ids or reading, so a bad locator always reports
+        // its schema error rather than a provider or threshold error.
+        const checkedLocator: CardanoLocator =
+          policy.kind === 'output'
+            ? cardanoOutputEvidenceSchema.parse(locator)
+            : cardanoMintEvidenceSchema.parse(locator);
         const candidates = candidatesOf(trusted, options);
 
-        const observation = cardanoObservationSchema.parse(
-          await beforeExpiry(read(checkedLocator), options.expiresAt),
-        );
-        // Fail fast on a read the attestors would reject anyway; the depth is
-        // the attestors' alone, since this client's tip can differ without a
-        // fork.
-        checkLocatorMatchesObservation(checkedLocator, observation);
-        checkObservationMatchesPolicy(policy, observation);
+        // Read the event once and check it against the locator and policy
+        // before asking any attestor; depth stays the attestors' alone, since
+        // this client's tip can differ without a fork.
+        let checked:
+          | { policy: OutputPolicy; observation: OutputObservation }
+          | { policy: MintPolicy | BurnPolicy; observation: MintObservation };
+        switch (policy.kind) {
+          case 'output': {
+            const outputLocator = checkedLocator as OutputLocator;
+            const observation = cardanoOutputObservationSchema.parse(
+              await beforeExpiry(read(outputLocator), options.expiresAt),
+            );
+            checkLocatorMatchesObservation(outputLocator, observation);
+            checkObservationMatchesPolicy(policy, observation);
+            checked = { policy, observation };
+            break;
+          }
+          case 'mint':
+          case 'burn': {
+            const mintLocator = checkedLocator as MintLocator;
+            checkMintLocatorMatchesPolicy(policy, mintLocator);
+            const observation = cardanoMintObservationSchema.parse(
+              await beforeExpiry(read(mintLocator), options.expiresAt),
+            );
+            checkMintLocatorMatchesObservation(mintLocator, observation);
+            checkMintObservationMatchesPolicy(policy, observation);
+            checked = { policy, observation };
+            break;
+          }
+          default:
+            return unsupportedPolicyKind(policy);
+        }
         const claim = cardanoClaimSchema.parse(
           deriveCardanoClaim({
-            policy,
-            observation,
+            ...checked,
             appId,
             holder: options.holder,
             valueSlots,

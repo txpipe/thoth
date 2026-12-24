@@ -4,7 +4,7 @@
 import type { CanonicalValue } from '@txpipe/thoth-core/claim-context';
 import { policyHashOf } from '@txpipe/thoth-core/claim-context';
 import { z } from 'zod';
-import { MAX_UINT32 } from './bytes.js';
+import { HEX_64, MAX_UINT32 } from './bytes.js';
 
 /** The cardano@1 kind's law tag, also its kind identifier. */
 export const CARDANO_LAW = 'cardano@1';
@@ -49,22 +49,29 @@ export const CARDANO_FACTS = [
   'lovelace',
   'outputIndex',
   'assetQuantity',
+  'minted',
+  'burned',
   'txHash',
   'blockHash',
   'addressHash',
+  'policyId',
+  'assetNameHash',
 ] as const;
 
 /** One measurable fact of a cardano@1 event. */
 export type CardanoFact = (typeof CARDANO_FACTS)[number];
 
 /** The byte facts: 32-byte values that fill a byte slot, not a numeric one. */
-export const CARDANO_BYTE_FACTS = ['txHash', 'blockHash', 'addressHash'] as const;
+export const CARDANO_BYTE_FACTS = [
+  'txHash',
+  'blockHash',
+  'addressHash',
+  'policyId',
+  'assetNameHash',
+] as const;
 
 /** A fact that fills a 32-byte byte slot. */
 export type CardanoByteFact = (typeof CARDANO_BYTE_FACTS)[number];
-
-/** A fact that fills a `Uint<64>` numeric slot. */
-export type CardanoNumericFact = Exclude<CardanoFact, CardanoByteFact>;
 
 /** Whether a fact fills a byte slot rather than a numeric one. */
 export const isCardanoByteFact = (name: CardanoFact): name is CardanoByteFact =>
@@ -95,6 +102,39 @@ const ADDRESS_PATTERN: Record<CardanoNetwork, RegExp> = {
   preprod: TESTNET_ADDRESS,
   devnet: TESTNET_ADDRESS,
 };
+
+/** The base fields every cardano@1 policy schema shares. */
+export const cardanoPolicyBaseShape = {
+  network: z.enum(CARDANO_NETWORKS),
+  networkMagic: z.number().int().min(1).max(MAX_NETWORK_MAGIC),
+  confirmationDepth: z.number().int().nonnegative(),
+} as const;
+
+/** Block metadata shared by every cardano@1 observation. */
+export interface CardanoBlock {
+  /** The block hash, 64 lowercase hex characters. */
+  hash: string;
+  /** The block's absolute slot. */
+  slot: number;
+  /** The block's height. */
+  blockNumber: number;
+  /** The block's Unix time in seconds. */
+  time: number;
+}
+
+/** Shared observation context fields: network magic, tip height, and block metadata. */
+export const cardanoObservationBaseShape = {
+  networkMagic: z.number().int().min(0).max(MAX_NETWORK_MAGIC),
+  tipBlockNumber: z.number().int().nonnegative(),
+  block: z.strictObject({
+    hash: z.string().regex(HEX_64, 'expected 64 lowercase hex characters'),
+    // No transaction lives in the genesis block, so a zero slot or height is a
+    // field the reader left unset; as a height it would pass any depth check.
+    slot: z.number().int().positive(),
+    blockNumber: z.number().int().positive(),
+    time: z.number().int().nonnegative(),
+  }),
+} as const;
 
 /** A policy slot index. */
 export const slotIndexSchema = z.number().int().nonnegative();
