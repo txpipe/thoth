@@ -39,7 +39,7 @@ import "attestor_registry"<3> prefix R_;
 
 export { A_Claim, A_ClaimEntry };
 
-export { A_appId, A_freshnessWindow, A_maxWindow, A_policyHashes, A_claimsVault };
+export { A_appId, A_freshnessWindow, A_maxWindow, A_retentionPeriod, A_policyHashes, A_claimsVault };
 
 witness seedPolicies(): Vector<1, Bytes<32>>;
 
@@ -48,6 +48,7 @@ constructor(appId: Bytes<32>) {
   A_appId = disclose(appId);
   A_freshnessWindow = disclose(3600); // submittable up to an hour after the window ends
   A_maxWindow = disclose(300); // an observation spans at most five minutes
+  A_retentionPeriod = disclose(2592000); // openable for a month after it stops being submittable
   for (const h of seedPolicies()) {
     A_policyHashes.insert(disclose(h));
   }
@@ -72,8 +73,9 @@ export circuit requireStars(nullifier: Bytes<32>, min: Uint<64>): [] {
 ```
 
 [`examples/example_app.compact`](https://github.com/txpipe/thoth/blob/main/packages/contracts/examples/example_app.compact)
-is this contract without the predicate; the mocks in `test/mocks/` show more predicates,
-including source binding and reading a byte value.
+is this contract without the predicate; it also exposes `trimClaim`, the wrapper
+that lets anyone trim an expired claim. The mocks in `test/mocks/` show more
+predicates, including source binding and reading a byte value.
 
 The module parameters, fixed when you embed:
 
@@ -194,6 +196,11 @@ From the [glossary](https://github.com/txpipe/thoth/blob/main/CONTEXT.md):
 - The observation identity has not been accepted before: its nullifier is
   not in the claims vault (`"Observation replay"`). The claim is then vaulted
   under that nullifier.
+- A vaulted claim stays openable until someone trims it. Once the block time
+  reaches `windowEnd + freshnessWindow + retentionPeriod`, **anyone** may call
+  `trimClaim(nullifier)` to remove the entry; before that it fails with
+  `"Unexpired claim"`, and an unknown nullifier fails with `"Unknown claim"`. A
+  trimmed claim can no longer be opened or resubmitted.
 
 `openClaim(nullifier)` rejects an unknown nullifier (`"Unknown claim"`), a
 caller whose secret does not own the entry (`"Claim not bound to caller"`) and
@@ -242,10 +249,10 @@ What the module does not check, and what your app does itself:
   that reads either one does not compile. Key holder state on the vault
   pseudonym instead.
 - The module does not stop your own circuits from writing the claims vault.
-  Never insert into or remove from `claimsVault`: an inserted entry is a claim
-  no attestor signed, and a removed entry lets the same observation be
-  accepted again, because the vault is the replay check. "Use once" rules
-  never delete the entry.
+  Never insert into `claimsVault`, and remove from it only through
+  `trimClaim`: an inserted entry is a claim no attestor signed, and removing a
+  still-submittable entry lets the same observation be accepted again, because
+  the vault is the replay check. "Use once" rules never delete the entry.
 - `openClaim` consumes nothing, so opening is repeatable. "Use once"
   rules are your own state, keyed on the vault pseudonym. Never re-export
   `openClaim` as a top-level entry point: its return value is tainted and
@@ -283,6 +290,13 @@ What the module does not check, and what your app does itself:
   than the nullifier the same transaction publishes; for a chain-event kind
   that is which event the claim attests
   ([ADR 0016](https://github.com/txpipe/thoth/blob/main/docs/adr/0016-claims-vault-keyed-by-the-nullifier.md)).
+- **Vaulted claims expire.** The constructor seals `retentionPeriod` in
+  seconds. Once the block time reaches
+  `windowEnd + freshnessWindow + retentionPeriod`, anyone can remove the entry
+  with `trimClaim`; an untrimmed claim stays openable. Removal is safe because
+  `verifyAttestation` already rejects the claim at `windowEnd + freshnessWindow`,
+  and block time is non-decreasing
+  ([ADR 0018](https://github.com/txpipe/thoth/blob/main/docs/adr/0018-claims-expire-after-retention-period.md)).
 - **No kind on-chain; the policy hash is the commitment.** A requester cannot
   substitute a laxer policy, and a new kind needs no change here: you accept
   it by sealing its policy hash ([ADR 0002](https://github.com/txpipe/thoth/blob/main/docs/adr/0002-no-kind-on-chain-policy-hash.md)).

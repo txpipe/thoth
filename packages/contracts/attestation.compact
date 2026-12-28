@@ -1,7 +1,8 @@
 // Thoth attestation module: verifies an N-of-M attested `Claim`, rejects
-// claims for another app, replays and out-of-window claims, and vaults it under
-// its nullifier. The registry checks the #N signatures the prover supplies,
-// each against the key of the slot it names; this module defines the message.
+// claims for another app, replays and out-of-window claims, vaults it under its
+// nullifier, and lets anyone trim it after the app's retention period. The
+// registry checks the #N signatures the prover supplies, each against the key
+// of the slot it names; this module defines the message.
 //
 // Wire layout (buildMessage): attestors sign seven fields,
 //   [ version, V as Field, W as Field,
@@ -101,6 +102,11 @@ module attestation<#V, #W, #N, #M> {
   /// Longest accepted observation window in seconds, sealed by the top-level
   /// constructor.
   export sealed ledger maxWindow: Uint<64>;
+  /// Seconds after `windowEnd` + `freshnessWindow` a claim can stay present in
+  /// the claims vault (ADR 0018). Sealed by the top-level constructor.
+  /// A retention period of 0 makes claims removable as soon as they can no
+  /// longer be submitted.
+  export sealed ledger retentionPeriod: Uint<64>;
   /// Accepted policy hashes, sealed by the top-level constructor (ADR 0008).
   export sealed ledger policyHashes: Set<Bytes<32>>;
   /// Accepted claims, keyed by their nullifier. A key present here is an
@@ -241,5 +247,17 @@ module attestation<#V, #W, #N, #M> {
     const observation = observationOf(claim);
     assert(persistentHash<Observation>(observation) == key, "Claim does not match nullifier");
     return observation;
+  }
+
+  /// Remove a claim vaulted under `nullifier`. Fails with "Unknown claim" if no
+  /// entry exists and "Unexpired claim" if the block time has not reached
+  /// `windowEnd` + `freshnessWindow` + `retentionPeriod`.
+  export circuit trimClaim(nullifier: Bytes<32>): [] {
+    assert(claimsVault.member(nullifier), "Unknown claim");
+    const claim = claimsVault.lookup(nullifier);
+    assert(blockTimeGte(disclose((claim.windowEnd + freshnessWindow + retentionPeriod) as Uint<64>)),
+           "Unexpired claim"
+           );
+    claimsVault.remove(nullifier);
   }
 }

@@ -11,10 +11,15 @@ import "../attestor_registry"<3> prefix R_;
 
 export { A_Claim, A_ClaimEntry };
 
-export { A_appId, A_freshnessWindow, A_maxWindow, A_policyHashes, A_claimsVault };
+export { A_appId, A_freshnessWindow, A_maxWindow, A_retentionPeriod, A_policyHashes, A_claimsVault };
 
 export circuit verifyAttestation(): [] {
   A_verifyAttestation();
+}
+
+// Anyone can remove a claim once the app's retention period has passed.
+export circuit trimClaim(nullifier: Bytes<32>): [] {
+  A_trimClaim(disclose(nullifier));
 }
 
 // The signed message, exported pure so the attestor side and tests can
@@ -34,6 +39,7 @@ constructor(appId: Bytes<32>) {
   A_appId = disclose(appId);
   A_freshnessWindow = disclose(3600); // submittable up to an hour after the window ends
   A_maxWindow = disclose(300); // an observation spans at most five minutes
+  A_retentionPeriod = disclose(2592000); // openable for a month after it stops being submittable
   for (const h of seedPolicies()) {
     A_policyHashes.insert(disclose(h));
   }

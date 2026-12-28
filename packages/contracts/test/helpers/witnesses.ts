@@ -4,6 +4,7 @@ import {
   APP_ID,
   DEFAULT_FRESHNESS_WINDOW,
   DEFAULT_MAX_WINDOW,
+  DEFAULT_RETENTION_PERIOD,
 } from './fixtures.js';
 import type { PrivateState, SlotSignature } from './private-state.js';
 
@@ -22,6 +23,7 @@ export type DeploySeals = {
   appId?: Uint8Array;
   freshnessWindow?: bigint;
   maxWindow?: bigint;
+  retentionPeriod?: bigint;
   policyHashes?: readonly Uint8Array[];
 };
 
@@ -41,6 +43,7 @@ export const makeWitnesses = <Claim>(
     appId = APP_ID,
     freshnessWindow = DEFAULT_FRESHNESS_WINDOW,
     maxWindow = DEFAULT_MAX_WINDOW,
+    retentionPeriod = DEFAULT_RETENTION_PERIOD,
     policyHashes = ACCEPTED_POLICIES,
   }: DeploySeals = {},
 ) => ({
@@ -79,6 +82,11 @@ export const makeWitnesses = <Claim>(
   maxWin: ({ privateState }: WitnessBase<Claim>): [PrivateState<Claim>, bigint] => [
     privateState,
     maxWindow,
+  ],
+
+  retention: ({ privateState }: WitnessBase<Claim>): [PrivateState<Claim>, bigint] => [
+    privateState,
+    retentionPeriod,
   ],
 
   seedPolicies: ({ privateState }: WitnessBase<Claim>): [PrivateState<Claim>, Uint8Array[]] => [

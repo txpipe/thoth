@@ -11,7 +11,7 @@ import "../../attestor_registry"<3> prefix R_;
 
 export { B_Claim, B_ClaimEntry };
 
-export { B_appId, B_freshnessWindow, B_maxWindow, B_policyHashes, B_claimsVault };
+export { B_appId, B_freshnessWindow, B_maxWindow, B_retentionPeriod, B_policyHashes, B_claimsVault };
 
 export circuit verifyAttestation(): [] {
   B_verifyAttestation();
@@ -53,10 +53,13 @@ witness maxWin(): Uint<64>;
 
 witness seedPolicies(): Vector<2, Bytes<32>>;
 
+witness retention(): Uint<64>;
+
 constructor() {
   B_appId = disclose(seedAppId());
   B_freshnessWindow = disclose(freshWindow());
   B_maxWindow = disclose(maxWin());
+  B_retentionPeriod = disclose(retention());
   for (const h of seedPolicies()) {
     B_policyHashes.insert(disclose(h));
   }
