@@ -249,6 +249,8 @@ describe('zkFetch attestor + client', () => {
     request: ZkFetchRequest,
     overrides: {
       url?: string;
+      method?: string;
+      body?: string;
       timestampS?: number;
       values?: Readonly<Record<string, string>>;
     } = {},
@@ -258,8 +260,8 @@ describe('zkFetch attestor + client', () => {
       timestampS: overrides.timestampS ?? BASE_TIMESTAMP_S,
       parameters: {
         url: overrides.url ?? request.url,
-        method: request.method ?? 'GET',
-        body: request.body ?? '',
+        method: overrides.method ?? request.method ?? 'GET',
+        body: overrides.body ?? request.body ?? '',
         ...(request.publicHeaders === undefined ? {} : { headers: request.publicHeaders }),
         // The client binds the policy's rules to the request it proves.
         responseMatches: request.responseMatches ?? disclosureRules('data').responseMatches,
@@ -271,6 +273,8 @@ describe('zkFetch attestor + client', () => {
   const proversWith = (
     overrides: {
       url?: () => string;
+      method?: () => string;
+      body?: () => string;
       timestampS?: (id: string) => number | undefined;
       values?: (id: string) => Readonly<Record<string, string>> | undefined;
       onProve?: (id: string, request: ZkFetchRequest) => void;
@@ -284,6 +288,8 @@ describe('zkFetch attestor + client', () => {
             overrides.onProve?.(id, request);
             return observe(witness, request, {
               url: overrides.url?.(),
+              method: overrides.method?.(),
+              body: overrides.body?.(),
               timestampS: overrides.timestampS?.(id),
               values: overrides.values?.(id),
             });
@@ -584,6 +590,66 @@ describe('zkFetch attestor + client', () => {
       );
       await expect(
         withAccount(false, { provers: swapped }).proveReq(headerRequest('acct_1'), binding()),
+      ).rejects.toThrow(/another or no value for header/);
+    });
+
+    it('refuses evidence that drops the policy header the request sent', async () => {
+      const dropping = Object.fromEntries(
+        Object.entries(witnessById).map(([id, witness]) => [
+          id,
+          {
+            prove: async (request: ZkFetchRequest) => {
+              const evidence = await observe(witness, request);
+              const parameters = JSON.parse(evidence.claim.parameters) as Record<string, unknown>;
+              delete (parameters.headers as Record<string, string>)['X-Account'];
+              evidence.claim.parameters = JSON.stringify(parameters);
+              return evidence;
+            },
+          } satisfies ZkFetchProver,
+        ]),
+      );
+      await expect(
+        withAccount(false, { provers: dropping }).proveReq(headerRequest('acct_1'), binding()),
+      ).rejects.toThrow(/another or no value for header/);
+    });
+
+    it('refuses evidence that adds a policy header the request did not send', async () => {
+      const adding = Object.fromEntries(
+        Object.entries(witnessById).map(([id, witness]) => [
+          id,
+          {
+            prove: async (request: ZkFetchRequest) => {
+              const evidence = await observe(witness, request);
+              const parameters = JSON.parse(evidence.claim.parameters) as Record<string, unknown>;
+              parameters.headers = { 'X-Account': 'acct_extra' };
+              evidence.claim.parameters = JSON.stringify(parameters);
+              return evidence;
+            },
+          } satisfies ZkFetchProver,
+        ]),
+      );
+      await expect(
+        withAccount(true, { provers: adding }).proveReq(collectionRequest, binding()),
+      ).rejects.toThrow(/did not send/);
+    });
+
+    it('refuses a signed header value that differs only in case', async () => {
+      const recasing = Object.fromEntries(
+        Object.entries(witnessById).map(([id, witness]) => [
+          id,
+          {
+            prove: async (request: ZkFetchRequest) => {
+              const evidence = await observe(witness, request);
+              const parameters = JSON.parse(evidence.claim.parameters) as Record<string, unknown>;
+              parameters.headers = { 'X-Account': 'ACCT_1' };
+              evidence.claim.parameters = JSON.stringify(parameters);
+              return evidence;
+            },
+          } satisfies ZkFetchProver,
+        ]),
+      );
+      await expect(
+        withAccount(false, { provers: recasing }).proveReq(headerRequest('acct_1'), binding()),
       ).rejects.toThrow(/another or no value for header/);
     });
 
@@ -1327,6 +1393,16 @@ describe('zkFetch attestor + client', () => {
     await expect(
       client.proveReq({ url: 'https://api.github.com/repos/x', method: 'GET' }, binding()),
     ).rejects.toThrow(/another method, path or body/);
+  });
+
+  it.each([
+    ['method', { method: () => 'POST' }],
+    ['body', { body: () => 'other' }],
+  ] as const)('refuses evidence for another %s than requested', async (_name, override) => {
+    const client = clientWith({ provers: proversWith(override) });
+    await expect(client.proveReq(collectionRequest, binding())).rejects.toThrow(
+      /another method, path or body/,
+    );
   });
 
   it('refuses evidence for a different origin than requested', async () => {

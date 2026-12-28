@@ -162,6 +162,31 @@ describe('deriveClaimFromEvidence with a header slot', () => {
     expect(claim.byteValues[0]).toEqual(padded('acct_header'));
   });
 
+  it('does not fill a header slot from a context value alone', async () => {
+    const evidence = await witness.sign({
+      values: { account: 'from-context' },
+      timestampS: TIMESTAMP,
+      parameters: {
+        url: 'https://api.stripe.com/v1/balance',
+        method: 'GET',
+        body: '',
+        headers: { accept: 'application/json' },
+        responseMatches: [{ type: 'contains', value: 'ok' }],
+        responseRedactions: [],
+      },
+      context: { [ZK_FETCH_CLAIM_CONTEXT_KEY]: DIGEST },
+    });
+    const verified = parsedEvidenceView(evidence);
+    expect(verified.disclosedValues.account).toBe('from-context');
+    expect(verified.signedHeaders.has('stripe-account')).toBe(false);
+    expect(() => assertEvidenceMatchesPolicy(verified, headerPolicy([accountSlot()]))).toThrow(
+      /header "stripe-account"/,
+    );
+    const claim = derive(evidence, [accountSlot()]);
+    expect(claim.present).toEqual([false, false]);
+    expect(claim.byteValues[0]).toEqual(new Uint8Array(32));
+  });
+
   it('matches the header name case-insensitively', async () => {
     const evidence = await evidenceWith({ 'STRIPE-ACCOUNT': 'acct_case' });
     const claim = derive(evidence, [accountSlot({ header: 'stripe-account' })]);
