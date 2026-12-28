@@ -224,6 +224,13 @@ numeric-only claim and one claim with a byte slot. For each it checks that both
 witnesses derive the same identifier and message, with the star count present
 and the byte slot equal to the zero-padded UTF-8 of `full_name`.
 
+The same file also runs the full client and attestor over the two witnesses. It
+fetches `https://httpbin.org/headers` (`HEADER_URL` overrides it) with a public
+`X-Account` header, reads that header into a byte slot, and checks the
+witness-signed response echo of `X-Account` from the evidence. The claim carries
+only the header slot; the echo is not a claim slot. It collects a threshold of
+two and asserts the byte slot is the zero-padded header value.
+
 `test/empty-body.test.ts` has a second live check, which needs one witness. It
 sends a body while the witness signs an empty one, and asserts that a
 `non-empty` [body policy](dapp-integration.md#body-policy) refuses the
