@@ -157,8 +157,7 @@ type CollectedOutcome<PK, S> = {
   readonly collected: CollectedAttestation<CardanoClaim, PK, S>;
 };
 type Outcome<PK, S> =
-  | CollectedOutcome<PK, S>
-  | { readonly registryIndex: number; readonly reason: FailureReason };
+  CollectedOutcome<PK, S> | { readonly registryIndex: number; readonly reason: FailureReason };
 
 /** Rejects one attestor's attempt at its deadline. */
 class AttemptTimeout extends Error {}
