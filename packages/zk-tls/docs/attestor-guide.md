@@ -88,7 +88,7 @@ before signing:
    other witness costs no signature verification.
 2. `verifyZkFetchProof(evidence)` verifies the witness's ECDSA signature over
    the claim, checks the claim identifier against its signed content, and reads
-   the values the witness disclosed.
+   the values the witness disclosed and the public request headers it signed.
 3. `assertEvidenceMatchesPolicy(verified, policy)` refuses a signed url, body,
    `geoLocation` or `proxySessionId` that carries a `{{param}}` template, and a
    signed URL that contains `*` or whose host parses to one, contains `#` or
@@ -99,8 +99,9 @@ before signing:
    against the policy's required [body policy](dapp-integration.md#body-policy),
    requires the witness-signed `responseMatches` and `responseRedactions` to
    equal the policy's canonical disclosure rules, and requires every required
-   slot to be certifiable. `responseText` is not witness-signed, so no check
-   reads it.
+   slot to be certifiable from a disclosure or a signed public header. A bound
+   header carrying `{{param}}`, `*` or a control character is refused.
+   `responseText` is not witness-signed, so no check reads it.
 4. `assertObservationInWindow({ claim, verified })` requires the witness's
    observation time to fall inside the proposed window, bounds included. The
    contract bounds the window's length and checks it against block time.
@@ -112,13 +113,15 @@ before signing:
    signed request's subject, and the proposal's holder and window
    ([ADR 0011](../../../docs/adr/0011-evidence-binds-the-claim-context.md)),
    and the proposal's salt to be that digest.
-7. `assertClaimMatchesDisclosures({ claim, disclosures, policy })` requires the
-   proposal to say exactly what the evidence disclosed.
+7. `assertClaimMatchesDisclosures({ claim, disclosures, signedHeaders, policy })`
+   requires the proposal to say exactly what the evidence disclosed or the
+   signed public header carried.
 
 `attestor.attest` then derives its own claim from the evidence and signs
-that: the values and `present` flags from the disclosed values, the signed
-request's subject hash, the policy's hash, and the salt from the signed claim
-context digest ([ADR 0012](../../../docs/adr/0012-nullifier-hashes-a-secret-attestor-derived-salt.md)).
+that: the values and `present` flags from the disclosed values or the signed
+public headers, the signed request's subject hash, the policy's hash, and the
+salt from the signed claim context digest
+([ADR 0012](../../../docs/adr/0012-nullifier-hashes-a-secret-attestor-derived-salt.md)).
 It takes `appId`, the window and the holder commitment from the proposal, the
 last two checked against the digest the witness signed. A client cannot make
 you certify a reading the evidence does not support.

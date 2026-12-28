@@ -229,6 +229,10 @@ What the module does not check, and what your app does itself:
   say), keep your own set keyed on that fact. That set is public, so it
   confirms guesses at whatever it keys on
   ([ADR 0012](https://github.com/txpipe/thoth/blob/main/docs/adr/0012-nullifier-hashes-a-secret-attestor-derived-salt.md)).
+  A zkFetch account can come from a public header slot; that value is visible
+  to every attestor and in the evidence, so key the set on the account
+  selector, never on a credential
+  ([Header slots](https://github.com/txpipe/thoth/blob/main/packages/zk-tls/docs/dapp-integration.md#header-slots)).
   The ledger stores each claim's nullifier, as its vault key, with its vault
   pseudonym (derived from the holder secret) and window in public, and the transaction
   discloses which accepted policy it used.
