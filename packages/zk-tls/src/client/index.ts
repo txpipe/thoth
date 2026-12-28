@@ -51,7 +51,9 @@ const sameMessage = (a: FlatMessage, b: FlatMessage): boolean =>
  * What to fetch and which of its fields the evidence reveals.
  *
  * Public headers and context are visible to whoever verifies the evidence;
- * only secret headers are not.
+ * only secret headers are not. A policy slot with `header` reads a public
+ * header, so the client refuses to prove when that header is secret or absent
+ * from `publicHeaders` (unless the slot is `optional`).
  */
 export interface ZkFetchRequest {
   /** The HTTPS URL to fetch. */
@@ -242,10 +244,11 @@ export interface ZkFetchClient<V extends number, PK, S> {
    * @throws {@link ZkFetchProverError} if a witness or the source cannot be reached, a
    *   witness rejects the session or the auth request, or a response fails the policy's
    *   disclosure rules.
-   * @throws `Error` if the request carries disclosure rules other than the policy's or
-   *   sets the claim context key, a prover fails or answers for another origin, method,
-   *   path or body, evidence fails the policy or does not fit the slot counts, or the
-   *   witnesses disagree.
+   * @throws `Error` if the request carries disclosure rules other than the policy's,
+   *   sets the claim context key, or hides a policy header in `secretHeaders` or
+   *   omits it from `publicHeaders`, a prover fails or answers for another origin,
+   *   method, path or body, evidence fails the policy or does not fit the slot
+   *   counts, or the witnesses disagree.
    */
   proveReq(
     request: ZkFetchRequest,
@@ -257,8 +260,9 @@ export interface ZkFetchClient<V extends number, PK, S> {
    *
    * @returns the first message to reach the threshold, attestations sorted by registry slot.
    * @throws {@link ZkFetchThresholdError} if the options are invalid, the
-   *   request carries disclosure rules other than the policy's or sets the
-   *   claim context key, the deadline expires, or no message reaches the threshold.
+   *   request carries disclosure rules other than the policy's, sets the claim
+   *   context key, or hides a policy header in `secretHeaders` or omits it from
+   *   `publicHeaders`, the deadline expires, or no message reaches the threshold.
    */
   collect(
     request: ZkFetchRequest,
@@ -333,7 +337,7 @@ export const zkFetchClient = {
         );
         const entries = await Promise.all(
           trusted.attestors.map(async ({ attestor }) => {
-            const evidence = await proveWith(provers, attestor, signedRequest);
+            const evidence = await proveWith(provers, attestor, signedRequest, checkedPolicy);
             return [attestor.id, evidence] as const;
           }),
         );

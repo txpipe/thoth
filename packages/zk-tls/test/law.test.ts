@@ -68,10 +68,12 @@ const disclosedOf = (parameters: unknown, context: object): Readonly<Record<stri
 const verifiedOf = (
   claim: ProviderClaimData,
   disclosedValues: Record<string, string>,
+  signedHeaders: ReadonlyMap<string, string> = new Map(),
 ): VerifiedEvidence => ({
   claim,
   attestorAddress: '0xc340fc267cacbb9e3101adced0c7728f7e63b63d',
   disclosedValues,
+  signedHeaders,
 });
 
 describe('zkFetchPolicySchema disclosure rules', () => {

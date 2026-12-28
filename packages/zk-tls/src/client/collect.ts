@@ -197,7 +197,7 @@ const runAttempt = async <V extends number, PK, S>(
   const attempt = async () => {
     const evidence = await step(
       'evidence',
-      () => proveWith(config.provers, attestor, request),
+      () => proveWith(config.provers, attestor, request, config.policy),
       true,
     );
     const { policy, appId, valueSlots, byteSlots } = config;
@@ -236,8 +236,9 @@ const runAttempt = async <V extends number, PK, S>(
  *
  * @returns the first message to reach the threshold, attestations sorted by registry slot.
  * @throws {@link ZkFetchThresholdError} if the options are invalid, the request
- *   carries disclosure rules other than the policy's or sets the claim context
- *   key, the deadline expires, or the candidates run out.
+ *   carries disclosure rules other than the policy's, sets the claim context
+ *   key, or hides a policy header in `secretHeaders` or omits it from
+ *   `publicHeaders`, the deadline expires, or the candidates run out.
  */
 export const collectThreshold = async <V extends number, PK, S>(
   config: ZkFetchClientConfig<V, PK, S>,

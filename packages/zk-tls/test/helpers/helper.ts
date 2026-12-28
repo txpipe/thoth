@@ -9,8 +9,9 @@ import type { ZkFetchPolicy } from '@txpipe/thoth-zk-tls';
 
 /**
  * The disclosure rules a fixture policy needs to certify `names`: one
- * whole-response `regex` match per name, and no redactions. A policy slot must
- * be a named group of a `regex` match, so build the rules from its slots.
+ * whole-response `regex` match per name, and no redactions. A response-backed
+ * slot must be a named group of a `regex` match, so build the rules from its
+ * slots.
  */
 export const disclosureRules = (
   ...names: readonly string[]

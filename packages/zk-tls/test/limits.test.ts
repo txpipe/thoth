@@ -203,6 +203,25 @@ describe('zkFetch attestor default input limits', () => {
     );
   });
 
+  it('rejects a policy header name over the slot name limit', async () => {
+    await expectRejectedUnverified(
+      {
+        policy: {
+          ...policy,
+          slots: [
+            {
+              slot: 0,
+              name: 'data',
+              parse: 'bytes',
+              header: 'x'.repeat(ZK_FETCH_DEFAULT_LIMITS.slotNameLength + 1),
+            },
+          ],
+        },
+      },
+      /"slots"[\s\S]*Too big/,
+    );
+  });
+
   const oversized = (limit: number) => 'x'.repeat(limit + 1);
 
   it.each([

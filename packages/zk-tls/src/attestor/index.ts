@@ -84,8 +84,8 @@ const ZERO_BYTES_32 = new Uint8Array(32);
 /**
  * Require a proposed claim to say exactly what the evidence disclosed: for
  * every policy slot, the `present` flag and the value (numeric or byte, under
- * the slot's rule and `length` pin) match the disclosure. An absent disclosure
- * must be proposed unpresent.
+ * the slot's rule and `length` pin) match the disclosure or the signed public
+ * header. An absent source must be proposed unpresent.
  *
  * @throws on the first mismatch.
  */
@@ -93,28 +93,34 @@ export const assertClaimMatchesDisclosures = (options: {
   claim: Claim<number, number>;
   /** The disclosed values, keyed by named regex group. */
   disclosures: Readonly<Record<string, string>>;
+  /** The public request headers the witness signed, keyed by lowercase name. */
+  signedHeaders?: ReadonlyMap<string, string>;
   policy: ZkFetchPolicy;
 }): void => {
-  const { claim, disclosures, policy } = options;
+  const { claim, disclosures, signedHeaders = new Map<string, string>(), policy } = options;
   const valueSlots = claim.values.length;
   for (const slot of policy.slots) {
-    const raw = lookupDisclosedValue(disclosures, slot.name);
+    const raw =
+      slot.header === undefined
+        ? lookupDisclosedValue(disclosures, slot.name)
+        : signedHeaders.get(slot.header.toLowerCase());
+    const source =
+      slot.header === undefined
+        ? `the disclosed value for "${slot.name}"`
+        : `the signed header "${slot.header}"`;
     const proposedPresent = claim.present[slot.slot] ?? false;
+    // The spread narrows `slot.parse` for `parseSlotValue`'s overloads.
     if (isByteRule(slot.parse)) {
       const parsed = raw === undefined ? null : parseSlotValue({ ...slot, parse: slot.parse }, raw);
       const proposed = claim.byteValues[slot.slot - valueSlots] ?? ZERO_BYTES_32;
       if (proposedPresent !== (parsed !== null) || !sameBytes(proposed, parsed ?? ZERO_BYTES_32)) {
-        throw new Error(
-          `claim slot ${slot.slot} does not match the disclosed value for "${slot.name}"`,
-        );
+        throw new Error(`claim slot ${slot.slot} does not match ${source}`);
       }
     } else {
       const parsed = raw === undefined ? null : parseSlotValue({ ...slot, parse: slot.parse }, raw);
       const proposed = claim.values[slot.slot] ?? 0n;
       if (proposedPresent !== (parsed !== null) || proposed !== (parsed ?? 0n)) {
-        throw new Error(
-          `claim slot ${slot.slot} does not match the disclosed value for "${slot.name}"`,
-        );
+        throw new Error(`claim slot ${slot.slot} does not match ${source}`);
       }
     }
   }
@@ -249,6 +255,7 @@ export function createZkFetchDefinition(options: { witnessAddress: string }): Zk
       assertClaimMatchesDisclosures({
         claim: input.claim,
         disclosures: verified.disclosedValues,
+        signedHeaders: verified.signedHeaders,
         policy: input.policy,
       });
     },
