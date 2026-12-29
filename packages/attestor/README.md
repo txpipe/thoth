@@ -104,6 +104,12 @@ is the reference kind.
   producer lives in the kind package, which instantiates `PK` and `S` with the
   scheme's wire types (for example `JubjubPoint` from
   `@midnight-ntwrk/compact-runtime`).
+- **The scheme is a type parameter off-chain and fixed on-chain.**
+  `AttestorSigner` and `KeyPair` take the signature type, and the app's
+  `AttestationVerifier` checks it; `jubjubVerifier` is the one this repo ships.
+  A contract verifies one scheme, so a second one is another contract, built
+  from a sibling registry module, with a matching verifier on the client
+  ([ADR 0018](https://github.com/txpipe/thoth/blob/main/docs/adr/0018-attestors-sign-with-jubjub-schnorr.md)).
 - **`attest` belongs to the kind.** This package fixes only the contract:
   parse, `verify`, sign; throw to reject.
 - **An instance carries no registry slot.** The signed message binds none, so

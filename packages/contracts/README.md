@@ -315,6 +315,12 @@ What the module does not check, and what your app does itself:
   proof costs `N` signature checks whatever `M` is, and does not reveal which
   attestors signed
   ([ADR 0017](https://github.com/txpipe/thoth/blob/main/docs/adr/0017-registry-checks-the-n-named-signatures.md)).
+- **Attestors sign with Jubjub Schnorr; another scheme is a sibling module.**
+  The registry verifies one signature per counted attestor, and the scheme is
+  fixed by the module you embed. An app that needs secp256k1 keys, such as a
+  cloud KMS, uses a sibling registry module; the claim, the vault and your
+  predicate are unchanged
+  ([ADR 0018](https://github.com/txpipe/thoth/blob/main/docs/adr/0018-attestors-sign-with-jubjub-schnorr.md)).
 - **The registry's keys are sealed.** `keys` is unexported and only
   `initRegistry` writes it, so the distinctness check cannot be skipped.
 
