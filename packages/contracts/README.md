@@ -256,6 +256,13 @@ What the module does not check, and what your app does itself:
 
 ## Design decisions
 
+- **Thoth ships as modules you embed, not a shared contract.** Your contract
+  embeds `attestation` and `attestor_registry` and seals its own app id, keys
+  and policies; Thoth deploys nothing. A shared Thoth contract that verified a
+  claim for your app would take the claim, the signatures and the holder secret
+  as public arguments, because a cross-contract call currently discloses every
+  argument and a circuit reached through one cannot call a witness
+  ([ADR 0019](https://github.com/txpipe/thoth/blob/main/docs/adr/0019-thoth-stays-embedded-modules.md)).
 - **Attestors sign the nullifier.** The message is the claim's `version`, the
   layout, the nullifier and `holder`; every other field reaches the signature
   through the nullifier. Everything the contract inspects is a field of the

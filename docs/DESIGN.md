@@ -194,3 +194,9 @@ sequenceDiagram
   is invalid, because cheating on each small part cheats the whole claim.
 - **Verifiable computation**: trusted execution and general zero-knowledge
   proofs, outside an attestation layer.
+- **A shared Thoth contract**: each app embeds the modules in its own contract.
+  A shared contract that verified a claim for an app would take the claim, the
+  signatures and the holder secret as public arguments, because a
+  cross-contract call discloses every argument and cannot call a witness. The
+  question reopens when cross-contract calls carry private data
+  ([ADR 0019](adr/0019-thoth-stays-embedded-modules.md)).
