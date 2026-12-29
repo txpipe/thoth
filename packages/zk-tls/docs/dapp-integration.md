@@ -183,10 +183,12 @@ The two fields with protocol meaning:
 The policy owns both. The client proves every request with the policy's rules:
 a request that omits them gets the policy's, and one that supplies its own must
 carry exactly the policy's or the client refuses before any witness is
-contacted. A slot is certifiable only when a `responseMatches` group extracted
-it from a revealed slice, so name the slot exactly like the group. The policy
-schema refuses a slot `name` that no `regex` match declares as a named group; a
-`contains` match and a redaction regex declare no groups.
+contacted. A slot is certifiable from a `responseMatches` group only when that
+group extracted it from a revealed slice, so name the slot exactly like the
+group. The policy schema refuses a response-backed slot `name` that no `regex`
+match declares as a named group; a `contains` match and a redaction regex
+declare no groups. A slot with `header` reads a public request header instead
+([Header slots](#header-slots)).
 
 Put a per-user URL in the request as a concrete URL
 (`https://example.com/user/42`), never as a Reclaim `{{param}}` template.
@@ -280,6 +282,66 @@ whose value is absent, unparseable or off the pinned length rejects the
 evidence; an `optional` slot is signed unpresent instead. A numeric rule must
 target a numeric slot (`0..V-1`) and a byte rule a byte slot (`V..V+W-1`);
 both the client and the attestor reject a policy that crosses the regions.
+
+### Header slots
+
+A slot with `header` reads the value from a public request header instead of a
+response group. The header name is an HTTP token, case-insensitive, and part of
+the policy hash in lowercase; changing only its case does not change the hash.
+
+```ts
+const policy: ZkFetchPolicy = {
+  allowedHosts: ['api.stripe.com'],
+  slots: [
+    // V = 1 numeric slot, then one byte slot at index 1.
+    { slot: 1, name: 'account', parse: 'bytes', header: 'Stripe-Account' },
+  ],
+  responseMatches: [{ type: 'contains', value: '"available"' }],
+  responseRedactions: [{ jsonPath: '$.available' }],
+  bodyPolicy: 'ignored',
+};
+```
+
+The request sends the header in `publicHeaders`:
+
+```ts
+const proved = await client.proveReq(
+  {
+    url: 'https://api.stripe.com/v1/balance',
+    publicHeaders: { 'Stripe-Account': accountId },
+    secretHeaders: { authorization: `Bearer ${apiKey}` },
+  },
+  { holder, windowStart, windowEnd },
+);
+```
+
+The slot's `name` is only a label; it need not be a regex group. The value is
+signed into `claim.parameters.headers` and never read from `context`, so the
+witness signature covers it. A required header that is absent or unparseable
+rejects the evidence; an `optional` one is signed unpresent. A bound header
+whose value carries `{{param}}`, `*` or a control character is refused on both
+the client and the attestor. Pin `length` when the selector has a fixed length,
+and compare the full byte value in-circuit. The contract reads it as
+`byteValues[slot - V]` with `bytePresent[slot - V]`; the kind-facing claim's
+single `present` mask carries the byte flags after the numeric ones.
+
+The client refuses before proving when a policy header is in `secretHeaders`,
+missing from `publicHeaders` (unless the slot is `optional`), or present under
+two case variants. After proving, it refuses evidence whose signed header value
+differs from the request's public value. The value is visible to every attestor
+and anyone with the evidence: use a public account or record selector, never a
+credential. If the account is only in a secret header or a secret URL parameter,
+use a response id or a record id instead.
+
+Reclaim adds a `User-Agent` header when the request sends none, so a policy that
+binds `user-agent` must send it in `publicHeaders`; an `optional` `user-agent`
+slot cannot be signed unpresent.
+
+Stripe's `GET /v1/balance` with a `Stripe-Account` header is the motivating
+case: the URL is the same for every account, so the account id only reaches the
+claim through the header. Binance's `X-MBX-APIKEY` is the line: the header
+selects the account, but putting the key in `publicHeaders` exposes it to every
+attestor; if the key must stay secret, this feature does not apply.
 
 `responseMatches` and `responseRedactions` are required and part of the policy
 hash. The same rules under a different spelling hash the same: array order,

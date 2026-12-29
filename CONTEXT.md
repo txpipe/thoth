@@ -71,8 +71,12 @@ The rules an attestor enforced to produce an attestation, for example which host
 _Avoid_: Rules, config.
 
 **Slot map**:
-The part of a policy that says which value slot each fact fills (`slots`). In zkFetch it also gives the parse rule that turns the field's string into the slot's value.
+The part of a policy that says which value slot each fact fills (`slots`). In zkFetch it also gives the parse rule that turns the field's string into the slot's value, and whether that string comes from a response disclosure or a named public request header.
 _Avoid_: Schema, field map.
+
+**Public header**:
+A request header the zkFetch policy reads a slot from (`header`). The witness signs its value into the claim's request parameters, so it must be sent in `publicHeaders`; every attestor and anyone with the evidence sees it. Use it for an account or record selector the response does not return, never for a credential. A header in `secretHeaders` cannot source a slot.
+_Avoid_: Header credential, auth header.
 
 **Confirmation depth**:
 The number of blocks a chain-event kind requires below the event's block at read time before an attestor signs (`confirmationDepth`). It is part of the policy, so each app sets its own (ADR 0014).

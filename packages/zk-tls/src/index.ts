@@ -73,7 +73,7 @@ export interface ZkFetchLimits {
   readonly responseRedactions: number;
   /** A host in `allowedHosts`. */
   readonly hostLength: number;
-  /** A slot's `name`. */
+  /** A slot's `name` or its `header`. */
   readonly slotNameLength: number;
   /** A response match `value`, or a redaction's `regex`, `jsonPath` or `xPath`. */
   readonly ruleLength: number;
@@ -223,10 +223,16 @@ export interface VerifiedEvidence {
   responseText?: string;
   /** The values the witness extracted, keyed by named regex group. The claim signature covers them. */
   disclosedValues: Readonly<Record<string, string>>;
+  /**
+   * The public request headers the witness signed into `claim.parameters`,
+   * keyed by lowercase name. The claim signature covers them.
+   */
+  signedHeaders: ReadonlyMap<string, string>;
 }
 
 /**
- * How a disclosed string becomes a claim value.
+ * How a source string becomes a claim value. The source is a disclosed
+ * response value or a signed public request header.
  *
  * `int` takes decimal digits or `0x`/`0X`-prefixed hex; `float` takes an
  * unsigned decimal with an optional exponent and rounds halves up; both must
@@ -248,9 +254,17 @@ export const isByteRule = (rule: ZkFetchParseRule): rule is ByteRule =>
 export interface ZkFetchSlot {
   /** Index into the claim's value slots: numeric `0..V-1`, byte `V..V+W-1`. */
   slot: number;
-  /** The named regex group to read from the disclosed values. */
+  /** The named regex group to read from the disclosed values, or a label when `header` is set. */
   name: string;
   parse: ZkFetchParseRule;
+  /**
+   * The public request header to read the value from, as an HTTP token. The
+   * witness signs its value into `claim.parameters.headers`, so the request
+   * must send it in `publicHeaders`, never `secretHeaders`. Case-insensitive;
+   * the policy hash carries the lowercased name. When set, `name` is only a
+   * slot label and need not be a regex group.
+   */
+  header?: string;
   /**
    * Exact byte length the value must have, 1–32, byte rules only: the UTF-8
    * length for `bytes`, the decoded length for `hex` and `base64`.
@@ -354,6 +368,29 @@ const isAscii = (text: string): boolean => {
   }
   return true;
 };
+
+/** Whether `text` carries a C0 control or DEL. Header values may carry spaces. */
+const hasControlCharacter = (text: string): boolean => {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** The RFC 9110 token grammar: a request header name. */
+const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** A policy header name: an HTTP token, canonicalized to lowercase for the policy hash. */
+const headerName = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(HTTP_TOKEN, 'a policy header must be an HTTP token')
+    .transform((name) => name.toLowerCase());
 
 /** Drop at most one trailing dot, matching DNS root-dot notation without hiding `..`. */
 const stripTrailingDot = (host: string): string => (host.endsWith('.') ? host.slice(0, -1) : host);
@@ -472,6 +509,7 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
             slot: z.number().int().nonnegative(),
             name: z.string().min(1).max(limits.slotNameLength),
             parse: z.enum(['int', 'float', 'bytes', 'hex', 'base64']),
+            header: headerName(limits.slotNameLength).optional(),
             length: z.number().int().min(1).max(32).optional(),
             optional: z.boolean().optional(),
           })
@@ -553,8 +591,8 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
     claimVersion: z.bigint().min(0n).max(255n).optional(),
   });
   return schema.superRefine((policy, context) => {
-    // A slot is read from a disclosed value keyed by its name, so a slot no
-    // regex group names is never certifiable.
+    // A response-backed slot is read from a disclosed value keyed by its name,
+    // so a slot no regex group names is never certifiable.
     const groups = new Set<string>();
     for (const match of policy.responseMatches) {
       if (match.type !== 'regex') {
@@ -572,7 +610,7 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
       }
     }
     for (const [index, slot] of policy.slots.entries()) {
-      if (!groups.has(slot.name)) {
+      if (slot.header === undefined && !groups.has(slot.name)) {
         context.addIssue({
           code: 'custom',
           message: `slot '${slot.name}' is not a named group of any regex response match`,
@@ -591,13 +629,16 @@ const policySchemaWithin = (limits: ZkFetchLimits) => {
  * `regex`, `jsonPath` or `xPath`. Every `regex` match and redaction regex must
  * compile under RE2, the engine the prover and the witnesses run it with (the
  * dApp guide's "Regex engine"); parsing throws if the native `re2` module does
- * not load. Every slot `name` must be declared as a named group by a `regex`
- * match, so the slot has a disclosed value to read; a `contains` match and a
- * redaction regex declare no groups. `bodyPolicy` is required; a pin is 32
- * bytes and not the empty body's hash. Every `allowedHosts` entry must already
- * be in canonical WHATWG host form (up to ASCII case, one trailing dot and
- * explicit `:443`), with an optional port in 1–65535; any other spelling `URL`
- * would rewrite is refused and the error names the canonical spelling.
+ * not load. Every response-backed slot `name` must be declared as a named group
+ * by a `regex` match, so the slot has a disclosed value to read; a `contains`
+ * match and a redaction regex declare no groups. A slot with `header` reads the
+ * named public request header instead, so its `name` is only a label. A header
+ * name must be an HTTP token and is lowercased for the policy hash. `bodyPolicy`
+ * is required; a pin is 32 bytes and not the empty body's hash. Every
+ * `allowedHosts` entry must already be in canonical WHATWG host form (up to
+ * ASCII case, one trailing dot and explicit `:443`), with an optional port in
+ * 1–65535; any other spelling `URL` would rewrite is refused and the error names
+ * the canonical spelling.
  * `claimVersion` is 0–255,
  * the claim's `Uint<8>` range.
  * It caps no size; an attestor parses with its own {@link ZkFetchLimits}.
@@ -668,8 +709,9 @@ const normalizedRulesOf = (rules: {
 /**
  * Parse a policy into the form every hash and check reads: defaults filled,
  * hosts in canonical WHATWG host form (lowercased ASCII, no trailing dot, no
- * port 443), deduplicated and sorted, slots sorted by index, the
- * disclosure rules canonicalized, and `bodyPolicy` carried through.
+ * port 443), deduplicated and sorted, slots sorted by index with any header
+ * name lowercased, the disclosure rules canonicalized, and `bodyPolicy` carried
+ * through.
  *
  * @throws if the policy fails {@link zkFetchPolicySchema}.
  */
@@ -934,6 +976,67 @@ export const lookupDisclosedValue = (
   return typeof value === 'string' ? value : undefined;
 };
 
+/**
+ * The public request headers the witness signed into `claim.parameters`,
+ * keyed by lowercase name.
+ *
+ * @throws if the signed headers are not a plain object, a name repeats under
+ *   case folding, a value is not a string, or a value carries a control
+ *   character.
+ */
+const signedHeadersOf = (claim: ProviderClaimData): ReadonlyMap<string, string> => {
+  let parameters: unknown;
+  try {
+    parameters = JSON.parse(claim.parameters);
+  } catch {
+    throw new Error('claim parameters are not valid JSON');
+  }
+  const headers =
+    parameters !== null && typeof parameters === 'object' && !Array.isArray(parameters)
+      ? (parameters as { headers?: unknown }).headers
+      : undefined;
+  if (headers === undefined) {
+    return new Map();
+  }
+  if (headers === null || typeof headers !== 'object' || Array.isArray(headers)) {
+    throw new Error('claim parameters carry headers that are not an object');
+  }
+  const map = new Map<string, string>();
+  for (const [name, value] of Object.entries(headers as Record<string, unknown>)) {
+    if (typeof value !== 'string') {
+      throw new Error(`claim parameters carry a non-string header "${name}"`);
+    }
+    if (hasControlCharacter(value)) {
+      throw new Error(`claim parameters carry a control character in header "${name}"`);
+    }
+    const key = name.toLowerCase();
+    if (map.has(key)) {
+      throw new Error(`claim parameters carry header "${key}" more than once`);
+    }
+    map.set(key, value);
+  }
+  return map;
+};
+
+/**
+ * Refuse a value bound to a policy header that carries a C0/DEL control, a
+ * `{{param}}` template or a `*` redaction marker, so the signed value and the
+ * sent value cannot diverge under a witness that templates or redacts headers.
+ *
+ * @throws on the first such character sequence.
+ */
+export const assertBoundHeaderValue = (header: string, value: string): void => {
+  if (hasControlCharacter(value)) {
+    throw new Error(`the bound header "${header}" carries a control character`);
+  }
+  if (value.includes('{{')) {
+    throw new Error(`the bound header "${header}" cannot use {{param}} templates`);
+  }
+  if (value.includes('*')) {
+    throw new Error(`the bound header "${header}" cannot contain *`);
+  }
+};
+
 /** Deterministic JSON for hashing; `bigint` and `Uint8Array` survive. Rejects cycles. */
 const canonicalJson = (value: unknown): string => {
   const seen = new WeakSet<object>();
@@ -1060,7 +1163,7 @@ const decodeByteValue = (value: string, rule: ByteRule): Uint8Array | null => {
 };
 
 /**
- * Parse a disclosed string into a claim value under a rule.
+ * Parse a source string into a claim value under a rule.
  *
  * `null` means not certifiable: a numeric reading outside `[0, 2^64)` or
  * outside the rule's grammar, or a byte reading that is not a valid encoding
@@ -1099,7 +1202,7 @@ export function parseDisclosedValue(
 }
 
 /**
- * Parse a disclosed string for one policy slot: its rule and, for byte rules,
+ * Parse a source string for one policy slot: its rule and, for byte rules,
  * its exact `length` pin. `null` means not certifiable.
  */
 export function parseSlotValue(
@@ -1128,13 +1231,14 @@ export function parseSlotValue(slot: ZkFetchSlot, value: string): bigint | Uint8
  * The attestor calls this after `verifyZkFetchProof`; the client calls it to
  * derive the claim it expects its attestors to sign.
  *
- * @throws if the claim context is not JSON.
+ * @throws if the claim context is not JSON or its signed headers are malformed.
  */
 export const parsedEvidenceView = (evidence: ZkFetchEvidence): VerifiedEvidence => ({
   claim: evidence.claim,
   attestorAddress: evidence.attestorAddress,
   responseText: evidence.responseText,
   disclosedValues: disclosedValuesOf(evidence.claim),
+  signedHeaders: signedHeadersOf(evidence.claim),
 });
 
 /**
@@ -1168,11 +1272,11 @@ export function assertPolicySlotsInRange(
 /**
  * Derive the claim the attestor signs from parsed evidence.
  *
- * Values and `present` come from the disclosed values, `subjectHash` from the
- * signed request, `salt` from the claim context digest the witness signed
- * (ADR 0012), `policyHash` and `version` from the policy; `appId`, `holder`
- * and the window are the caller's (ADR 0004, ADR 0005). A slot whose
- * disclosure is absent or unparseable stays unpresent.
+ * Values and `present` come from the disclosed values or the signed public
+ * headers, `subjectHash` from the signed request, `salt` from the claim context
+ * digest the witness signed (ADR 0012), `policyHash` and `version` from the
+ * policy; `appId`, `holder` and the window are the caller's (ADR 0004, ADR
+ * 0005). A slot whose source is absent or unparseable stays unpresent.
  *
  * @throws if a policy slot is out of range or in the wrong region, the policy
  *   fails {@link zkFetchPolicySchema}, the signed parameters carry no request
@@ -1197,6 +1301,7 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
 }): Claim<V, W> => {
   const { verified, policy, appId, holder, valueSlots, windowStart, windowEnd } = options;
   const byteSlots = options.byteSlots ?? 0;
+  const normalized = normalizePolicy(policy);
   assertPolicySlotsInRange(policy, valueSlots, byteSlots);
   const present = Array.from({ length: valueSlots + byteSlots }, () => false);
   const values = Array.from({ length: valueSlots }, () => 0n);
@@ -1204,8 +1309,11 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
     { length: byteSlots },
     () => new Uint8Array(BYTE_VALUE_BYTES),
   );
-  for (const slot of policy.slots) {
-    const raw = lookupDisclosedValue(verified.disclosedValues, slot.name);
+  for (const slot of normalized.slots) {
+    const raw =
+      slot.header === undefined
+        ? lookupDisclosedValue(verified.disclosedValues, slot.name)
+        : verified.signedHeaders.get(slot.header);
     if (raw === undefined) {
       continue;
     }
@@ -1220,7 +1328,6 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
       byteValues[slot.slot - valueSlots] = value;
     }
   }
-  const normalized = normalizePolicy(policy);
   return {
     version: normalized.claimVersion,
     appId,
@@ -1242,8 +1349,9 @@ export const deriveClaimFromEvidence = <V extends number, W extends number = 0>(
  * spells its query as URL parsing does; the attested URL is HTTPS on
  * an allowed host, the signed request body carries no `*` and satisfies the
  * policy's body mode, the signed disclosure rules equal the policy's canonical
- * form, and every required slot is certifiable.
- * `responseText` is not witness-signed and takes no part.
+ * form, and every required slot is certifiable from a disclosed value or a
+ * signed public header. A bound header cannot carry a template, `*` or control
+ * character. `responseText` is not witness-signed and takes no part.
  *
  * The policy is parsed with {@link zkFetchPolicySchema} first, so a missing
  * `bodyPolicy` or the empty body's pin fails here rather than later.
@@ -1348,13 +1456,21 @@ export const assertEvidenceMatchesPolicy = (
     throw new Error('evidence disclosure rules do not match the policy');
   }
   for (const slot of parsedPolicy.slots) {
-    if (slot.optional) {
-      continue;
+    const raw =
+      slot.header === undefined
+        ? lookupDisclosedValue(verified.disclosedValues, slot.name)
+        : verified.signedHeaders.get(slot.header);
+    if (slot.header !== undefined && raw !== undefined) {
+      assertBoundHeaderValue(slot.header, raw);
     }
-    const raw = lookupDisclosedValue(verified.disclosedValues, slot.name);
     if (raw === undefined || parseSlotValue(slot, raw) === null) {
+      if (slot.optional) {
+        continue;
+      }
       throw new Error(
-        `policy requires a certifiable value for "${slot.name}" but the proof did not disclose a parseable value`,
+        slot.header === undefined
+          ? `policy requires a certifiable value for "${slot.name}" but the proof did not disclose a parseable value`
+          : `policy requires a certifiable value for header "${slot.header}" but the evidence did not sign a parseable value`,
       );
     }
   }

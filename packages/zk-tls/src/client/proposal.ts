@@ -14,6 +14,7 @@ import type {
   ZkFetchSubjectRequest,
 } from '../index.js';
 import {
+  assertBoundHeaderValue,
   assertEvidenceMatchesPolicy,
   assertObservationInWindow,
   claimRequestOf,
@@ -67,6 +68,54 @@ const signedSubjectOf = (request: ZkFetchRequest): ZkFetchSubjectRequest => ({
   body: request.body ?? '',
 });
 
+/** Request headers grouped by lowercase name, so a lookup catches case variants. */
+const headersByName = (
+  headers: Readonly<Record<string, string>> | undefined,
+): Map<string, string[]> => {
+  const grouped = new Map<string, string[]>();
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    const key = name.toLowerCase();
+    grouped.set(key, [...(grouped.get(key) ?? []), value]);
+  }
+  return grouped;
+};
+
+/**
+ * Require every policy header to be sent in `publicHeaders`, never in
+ * `secretHeaders`, with a value the evidence may bind. The check runs on the
+ * request copy the provers get, before any witness is contacted.
+ *
+ * @throws if a policy header is secret, ambiguous, missing, not a string, or
+ *   carries a control character, `{{param}}` template or `*`.
+ */
+const assertPolicyHeadersInRequest = (request: ZkFetchRequest, policy: ZkFetchPolicy): void => {
+  const publicHeaders = headersByName(request.publicHeaders);
+  const secretHeaders = headersByName(request.secretHeaders);
+  for (const slot of policy.slots) {
+    if (slot.header === undefined) {
+      continue;
+    }
+    if ((secretHeaders.get(slot.header) ?? []).length > 0) {
+      throw new Error(`policy header "${slot.header}" must be public, not secret`);
+    }
+    const values = publicHeaders.get(slot.header) ?? [];
+    if (values.length > 1) {
+      throw new Error(`request carries policy header "${slot.header}" more than once`);
+    }
+    const value = values[0];
+    if (value === undefined) {
+      if (slot.optional) {
+        continue;
+      }
+      throw new Error(`request must send policy header "${slot.header}" in publicHeaders`);
+    }
+    if (typeof value !== 'string') {
+      throw new Error(`request header "${slot.header}" is not a string`);
+    }
+    assertBoundHeaderValue(slot.header, value);
+  }
+};
+
 /**
  * Require the evidence to attest the request asked for: its origin (scheme,
  * host, port) and its subject (method, path, query, body). The claim context
@@ -89,6 +138,38 @@ const assertEvidenceMatchesRequest = (evidence: ZkFetchEvidence, request: ZkFetc
     )
   ) {
     throw new Error('prover returned evidence for another method, path or body than requested');
+  }
+};
+
+/**
+ * Require the evidence to carry exactly the public header values the request
+ * sent. Only the headers the policy binds are compared; the subject does not
+ * cover headers.
+ *
+ * @throws if a policy header is missing from the evidence or its value differs
+ *   from the request's public header.
+ */
+const assertEvidenceMatchesRequestHeaders = (
+  signedHeaders: ReadonlyMap<string, string>,
+  request: ZkFetchRequest,
+  policy: ZkFetchPolicy,
+): void => {
+  const requested = headersByName(request.publicHeaders);
+  for (const slot of policy.slots) {
+    if (slot.header === undefined) {
+      continue;
+    }
+    const expected = (requested.get(slot.header) ?? [])[0];
+    const actual = signedHeaders.get(slot.header);
+    if (expected === undefined) {
+      if (actual !== undefined) {
+        throw new Error(`prover signed header "${slot.header}" that the request did not send`);
+      }
+      continue;
+    }
+    if (actual !== expected) {
+      throw new Error(`prover returned another or no value for header "${slot.header}"`);
+    }
   }
 };
 
@@ -181,9 +262,13 @@ export const copyRequest = (request: ZkFetchRequest): ZkFetchRequest => ({
 
 /**
  * Return the request with the policy's disclosure rules, so every witness
- * signs the rules the policy hash commits to.
+ * signs the rules the policy hash commits to. The copy is checked before it is
+ * returned, so a policy header cannot be hidden in `secretHeaders` or omitted
+ * from `publicHeaders`.
  *
- * @throws if the request carries disclosure rules other than the policy's.
+ * @throws if the request carries disclosure rules other than the policy's, or a
+ *   policy header is secret, ambiguous, missing, not a string, or carries a
+ *   control character, `{{param}}` template or `*`.
  */
 export const bindRequestToPolicy = (
   request: ZkFetchRequest,
@@ -201,11 +286,13 @@ export const bindRequestToPolicy = (
   ) {
     throw new Error('request responseRedactions do not match the policy');
   }
-  return {
+  const snapshot = {
     ...copyRequest(request),
     responseMatches: [...policy.responseMatches],
     responseRedactions: [...policy.responseRedactions],
   };
+  assertPolicyHeadersInRequest(snapshot, policy);
+  return snapshot;
 };
 
 /**
@@ -250,12 +337,14 @@ export const bindRequestToClaimContext = (
  *   the evidence's JSON is nested too deeply.
  * @throws `ZodError` if the evidence is malformed.
  * @throws `Error` if the attestor has no prover, the prover fails otherwise, or
- *   the evidence is for another origin, subject or claim context.
+ *   the evidence is for another origin, subject, claim context or policy
+ *   header.
  */
 export const proveWith = async <PK>(
   provers: ZkFetchClientConfig<number, PK, unknown>['provers'],
   attestor: AttestorDescriptor<ZkFetchDefinition, PK>,
   request: ZkFetchRequest,
+  policy: ZkFetchPolicy,
 ): Promise<ZkFetchEvidence> => {
   const prover = provers[attestor.id];
   if (prover === undefined) {
@@ -274,6 +363,7 @@ export const proveWith = async <PK>(
   assertEvidenceMatchesRequest(evidence, request);
   assertEvidenceMatchesClaimContext(evidence, request);
   assertNoSecretHeaders(evidence, request);
+  assertEvidenceMatchesRequestHeaders(parsedEvidenceView(evidence).signedHeaders, request, policy);
   return evidence;
 };
 

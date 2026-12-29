@@ -1,11 +1,12 @@
 // Cross-seam acceptance: two test-key witnesses observe one request, two
 // zkFetch attestors sign the derived claim with real Jubjub keys, the client
 // collects the threshold set, and the contract simulator accepts it. The policy
-// carries one byte value slot (an identifier) alongside its numeric slots, so
-// the path from a disclosed string to a signed 32-byte value is covered here.
-// Every signed binding is then mutated under the same signatures, each on a
-// fresh ledger so a rejection can only come from the signature check, never from
-// a nullifier the honest submission left behind.
+// carries one byte value slot (an identifier) filled from a public request
+// header alongside its numeric slots, so the path from the signed header to a
+// signed 32-byte value is covered here. Every signed binding is then mutated
+// under the same signatures, each on a fresh ledger so a rejection can only
+// come from the signature check, never from a nullifier the honest submission
+// left behind.
 import { randomBytes } from 'node:crypto';
 import { descriptorOf } from '@txpipe/thoth-attestor';
 import { buildTrustedSet, slotSignaturesOf } from '@txpipe/thoth-client';
@@ -47,19 +48,24 @@ const OBSERVED_AT = 1_786_122_944;
 const WINDOW_END = BigInt(OBSERVED_AT + 60);
 const OWNER = 'alice';
 
-// Numeric slots 0..2, then one byte value slot at index 3. Slot 1 is optional
-// and never disclosed, so it is signed unpresent; slot 2 is outside the policy.
+// Numeric slots 0..2, then one byte value slot at index 3, filled from a public
+// request header. Slot 1 is optional and never sent, so it is signed unpresent;
+// slot 2 is outside the policy.
 const policy: ZkFetchPolicy = {
   allowedHosts: ['api.github.com'],
   slots: [
     { slot: 0, name: 'stars', parse: 'int' },
     { slot: 1, name: 'forks', parse: 'int', optional: true },
-    { slot: 3, name: 'owner', parse: 'bytes' },
+    { slot: 3, name: 'owner', parse: 'bytes', header: 'x-owner' },
   ],
   bodyPolicy: 'ignored',
-  ...disclosureRules('stars', 'forks', 'owner'),
+  ...disclosureRules('stars', 'forks'),
 };
-const request: ZkFetchRequest = { url: 'https://api.github.com/repos/x', method: 'GET' };
+const request: ZkFetchRequest = {
+  url: 'https://api.github.com/repos/x',
+  method: 'GET',
+  publicHeaders: { 'X-Owner': OWNER },
+};
 
 // Each operator runs a test-key witness and the attestor that trusts it.
 const operators = ['33', '44'].map((byte, i) => {
@@ -118,33 +124,36 @@ const collectOptions = (secret: Uint8Array) => ({
   attestorTimeoutMs: 5_000,
 });
 
+/** The witness-side provers; `record` keeps the honest evidence for the replay tests. */
+const proversFor = (record = false): Record<string, ZkFetchProver> =>
+  Object.fromEntries(
+    operators.map(({ witness, attestor }) => [
+      attestor.id,
+      {
+        prove: async (proved: ZkFetchRequest) => {
+          const evidence = await witness.sign({
+            values: { stars: '42' },
+            timestampS: OBSERVED_AT,
+            parameters: {
+              url: proved.url,
+              method: proved.method ?? 'GET',
+              body: '',
+              headers: proved.publicHeaders,
+              ...disclosureRules('stars', 'forks'),
+            },
+            context: proved.context,
+          });
+          if (record) honestEvidence[attestor.id] = evidence;
+          return evidence;
+        },
+      },
+    ]),
+  );
+
 // Collect the honest threshold set through the zkFetch client and name its
 // signatures by their registry slots.
 const collectSubmission = async (): Promise<Submission> => {
-  const client = clientWith(
-    Object.fromEntries(
-      operators.map(({ witness, attestor }) => [
-        attestor.id,
-        {
-          prove: async (proved: ZkFetchRequest) => {
-            const evidence = await witness.sign({
-              values: { stars: '42', owner: OWNER },
-              timestampS: OBSERVED_AT,
-              parameters: {
-                url: proved.url,
-                method: proved.method ?? 'GET',
-                body: '',
-                ...disclosureRules('stars', 'forks', 'owner'),
-              },
-              context: proved.context,
-            });
-            honestEvidence[attestor.id] = evidence;
-            return evidence;
-          },
-        },
-      ]),
-    ),
-  );
+  const client = clientWith(proversFor(true));
   const { claim, collected } = await client.collect(request, collectOptions(holderSecret));
   honestClaim = claim;
   return { claim: toContractClaim(claim), signatures: slotSignaturesOf(collected) };
@@ -211,6 +220,29 @@ describe('cross-seam acceptance', () => {
       { ...honest, holderSecret },
       nullifierOf(honestClaim),
       padded32(OWNER),
+    );
+  });
+
+  it('derives a different byte value and nullifier for another public header', async () => {
+    const client = clientWith(proversFor());
+    const second = await client.collect(
+      { ...request, publicHeaders: { 'X-Owner': 'bob' } },
+      collectOptions(holderSecret),
+    );
+    expect(second.claim.byteValues[0]).not.toEqual(honestClaim.byteValues[0]);
+    expect(nullifierOf(second.claim)).not.toEqual(nullifierOf(honestClaim));
+
+    const submission = {
+      claim: toContractClaim(second.claim),
+      signatures: slotSignaturesOf(second.collected),
+    };
+    const sim = await freshLedger();
+    await submit(sim, submission, holderSecret);
+    await sim.call(
+      'openAndReadBytes',
+      { ...submission, holderSecret },
+      nullifierOf(second.claim),
+      padded32('bob'),
     );
   });
 

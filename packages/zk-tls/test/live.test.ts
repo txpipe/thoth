@@ -1,20 +1,33 @@
 // Live cross-witness check: two real Reclaim witnesses fetch the same request,
 // sign its claim context digest, and must derive one claim — once
-// numeric-only, once with a byte value slot.
+// numeric-only, once with a byte value slot, and once with a public header
+// slot through the full client and attestor pipeline.
 // Opt-in through `WITNESS_URLS`, skipped otherwise (`npm test` stays offline
 // and deterministic). See "Live check" in
 // `packages/zk-tls/docs/attestor-guide.md`.
+import type { KeyPair } from '@txpipe/thoth-attestor';
+import { descriptorOf } from '@txpipe/thoth-attestor';
+import { buildTrustedSet } from '@txpipe/thoth-client';
+import type { FlatMessage } from '@txpipe/thoth-core/claim';
 import { claimToMessage } from '@txpipe/thoth-core/claim';
 import {
   assertEvidenceMatchesPolicy,
   deriveClaimFromEvidence,
   parseDisclosedValue,
   ZK_FETCH_CLAIM_CONTEXT_KEY,
+  type ZkFetchEvidence,
   type ZkFetchPolicy,
   zkFetchClaimContextDigestOf,
+  zkFetchEvidenceSchema,
+  zkFetchPolicyHashOf,
 } from '@txpipe/thoth-zk-tls';
-import { assertClaimMatchesContext, verifyZkFetchProof } from '@txpipe/thoth-zk-tls/attestor';
+import {
+  assertClaimMatchesContext,
+  verifyZkFetchProof,
+  zkFetchAttestor,
+} from '@txpipe/thoth-zk-tls/attestor';
 import type { ZkFetchRequest } from '@txpipe/thoth-zk-tls/client';
+import { zkFetchClient } from '@txpipe/thoth-zk-tls/client';
 import { zkFetchProver } from '@txpipe/thoth-zk-tls/prover';
 import { describe, expect, it } from 'vitest';
 
@@ -28,11 +41,18 @@ const WITNESS_URLS = (process.env.WITNESS_URLS ?? '')
   .map((url) => url.trim())
   .filter((url) => url !== '');
 const TARGET_URL = process.env.LIVE_URL ?? 'https://api.github.com/repos/txpipe/dolos';
+const HEADER_URL = process.env.HEADER_URL ?? 'https://httpbin.org/headers';
+const HEADER_VALUE = 'thoth-live-account';
 
 const RESPONSE_MATCH = { type: 'regex' as const, value: '"stargazers_count":\\s*(?<stars>\\d+)' };
 const RESPONSE_REDACTION = { regex: '"stargazers_count":\\s*\\d+' };
 const NAME_MATCH = { type: 'regex' as const, value: '"full_name":\\s*"(?<name>[^"]+)"' };
 const NAME_REDACTION = { regex: '"full_name":\\s*"[^"]*"' };
+const HEADER_MATCH = {
+  type: 'regex' as const,
+  value: '"(?i:X-Account)":\\s*"(?<echoed>[^"]+)"',
+};
+const HEADER_REDACTION = { regex: '"(?i:X-Account)":\\s*"[^"]*"' };
 
 const policy: ZkFetchPolicy = {
   allowedHosts: ['api.github.com'],
@@ -51,6 +71,16 @@ const mixedPolicy: ZkFetchPolicy = {
   ],
   responseMatches: [RESPONSE_MATCH, NAME_MATCH],
   responseRedactions: [RESPONSE_REDACTION, NAME_REDACTION],
+  bodyPolicy: 'ignored',
+};
+
+// V = 0 numeric slots, W = 1 byte slot: the public header value. The response
+// echo is a separate signed disclosure, not a claim slot.
+const headerPolicy: ZkFetchPolicy = {
+  allowedHosts: [new URL(HEADER_URL).hostname],
+  slots: [{ slot: 0, name: 'account', parse: 'bytes', header: 'x-account' }],
+  responseMatches: [HEADER_MATCH],
+  responseRedactions: [HEADER_REDACTION],
   bodyPolicy: 'ignored',
 };
 
@@ -82,6 +112,43 @@ const proveAndVerify = async (request: ZkFetchRequest, signedPolicy: ZkFetchPoli
   );
   const verified = await Promise.all(evidences.map((evidence) => verifyZkFetchProof(evidence)));
   return { verified, windowStart, windowEnd };
+};
+
+type FakePublicKey = { id: string };
+type FakeSignature = string;
+
+const fakeVerifier = {
+  verify: (_key: FakePublicKey, message: FlatMessage, signature: FakeSignature) =>
+    signature === `sig:${message.length}`,
+};
+
+const fakeKey = (id: string): KeyPair<FakePublicKey, FakeSignature, FlatMessage> => ({
+  publicKey: { id },
+  signer: { sign: (message: FlatMessage): FakeSignature => `sig:${message.length}` },
+});
+
+/** The zero-padded UTF-8 bytes of a claim byte value. */
+const padded = (value: string): Uint8Array => {
+  const out = new Uint8Array(32);
+  out.set(new TextEncoder().encode(value));
+  return out;
+};
+
+/** The witness address endpoint next to its WebSocket endpoint. */
+const witnessAddressOf = async (witnessUrl: string): Promise<string> => {
+  const url = new URL(witnessUrl);
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  url.pathname = '/address';
+  url.search = '';
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`witness address endpoint returned ${response.status}`);
+  }
+  const body = (await response.json()) as { address?: unknown };
+  if (typeof body.address !== 'string') {
+    throw new Error('witness address endpoint returned no address');
+  }
+  return body.address;
 };
 
 describe.skipIf(WITNESS_URLS.length < 2)('live witnesses', () => {
@@ -171,4 +238,80 @@ describe.skipIf(WITNESS_URLS.length < 2)('live witnesses', () => {
       names.map((name) => Buffer.from(name ?? []).toString('hex')),
     );
   }, 180_000);
+
+  it('collects a threshold over a claim carrying a public header value', async () => {
+    const operators = await Promise.all(
+      WITNESS_URLS.map(async (witnessUrl, index) => {
+        const id = `live-attestor-${index}`;
+        const witnessAddress = await witnessAddressOf(witnessUrl);
+        return {
+          id,
+          witnessUrl,
+          attestor: zkFetchAttestor({ id, keyPair: fakeKey(id), witnessAddress }),
+        };
+      }),
+    );
+    const attestors = operators.map(({ attestor }) => attestor);
+    const trusted = buildTrustedSet({
+      registrySize: attestors.length,
+      attestors: attestors.map((attestor, registryIndex) => ({
+        attestor: descriptorOf(attestor),
+        registryIndex,
+      })),
+    });
+    const byId = new Map(attestors.map((attestor) => [attestor.id, attestor]));
+    // Record the evidence the client forwards, so the test can check the
+    // source's echo without putting it in the claim.
+    const evidences: Record<string, ZkFetchEvidence> = {};
+    const client = zkFetchClient.init({
+      trusted,
+      verifier: fakeVerifier,
+      transport: {
+        request: (descriptor, input) => {
+          evidences[descriptor.id] = zkFetchEvidenceSchema.parse(input.evidence);
+          const attestor = byId.get(descriptor.id);
+          if (attestor === undefined) {
+            throw new Error(`transport: unknown attestor ${descriptor.id}`);
+          }
+          return attestor.attest(input as Parameters<typeof attestor.attest>[0]);
+        },
+      },
+      policy: headerPolicy,
+      appId: APP_ID,
+      valueSlots: 0,
+      byteSlots: 1,
+      provers: Object.fromEntries(
+        operators.map(({ id, witnessUrl }) => [id, zkFetchProver({ witnessUrl })]),
+      ),
+    });
+
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const { claim, collected } = await client.collect(
+      {
+        url: HEADER_URL,
+        method: 'GET',
+        publicHeaders: { 'X-Account': HEADER_VALUE },
+        context: { label: 'thoth-live-header-check' },
+      },
+      {
+        holder: HOLDER,
+        windowStart: now - 60n,
+        windowEnd: now + 600n,
+        expiresAt: Date.now() + 300_000,
+        threshold: 2,
+        attestorTimeoutMs: 120_000,
+      },
+    );
+
+    expect(collected).toHaveLength(2);
+    expect(claim.present).toEqual([true]);
+    expect(claim.byteValues[0]).toEqual(padded(HEADER_VALUE));
+    expect(claim.policyHash).toEqual(zkFetchPolicyHashOf(headerPolicy));
+
+    for (const evidence of Object.values(evidences)) {
+      const verified = await verifyZkFetchProof(evidence);
+      expect(verified.signedHeaders.get('x-account')).toBe(HEADER_VALUE);
+      expect(verified.disclosedValues.echoed).toBe(HEADER_VALUE);
+    }
+  }, 360_000);
 });
