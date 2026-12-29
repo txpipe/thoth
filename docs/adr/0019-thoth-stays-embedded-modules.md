@@ -44,4 +44,3 @@ Considered options:
   own attestors, threshold and policies at deploy, and whoever can write the
   registry decides what every app trusts. It also keeps one fixed layout,
   threshold and registry size for every app. It is not built or tested.
-
