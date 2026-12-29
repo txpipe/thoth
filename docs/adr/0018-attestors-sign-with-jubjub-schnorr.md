@@ -37,11 +37,11 @@ the seven fields directly, while ECDSA signs a Keccak digest, so ECDSA proofs
 pay for the hash too. Proving-key size on Compact 0.36.0, one check over a
 24-field message:
 
-| Circuit | Proving key |
-| --- | --- |
-| One Jubjub Schnorr check | 2 MB |
-| Keccak-256 of the message | 42 MB |
-| Keccak-256 plus one ECDSA check | 212 MB |
+| Circuit                         | Proving key |
+| ------------------------------- | ----------- |
+| One Jubjub Schnorr check        | 2 MB        |
+| Keccak-256 of the message       | 42 MB       |
+| Keccak-256 plus one ECDSA check | 212 MB      |
 
 Key size is a proxy for proving cost, and Thoth checks N signatures. The ECDSA
 module's proving key is about a hundred times that of a Jubjub module.
@@ -56,4 +56,3 @@ Consequences:
   means building and deploying another contract, while the claim, the
   nullifier, the vault and every predicate are unchanged.
 - Only the apps that embed the ECDSA module pay its proving key.
-
