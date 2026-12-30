@@ -68,7 +68,7 @@
     "@txpipe/thoth-attestor": "^0.1.1",
     "@txpipe/thoth-client": "^0.2.0",
     "@txpipe/thoth-core": "^0.2.0",
-    "re2": "1.27.2"
+    "re2": "1.28.0"
   },
   "peerDependencies": {
     "zod": "^4.6.7"
